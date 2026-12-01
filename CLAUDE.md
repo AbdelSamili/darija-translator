@@ -36,7 +36,7 @@ docs/uml/           diagrammes UML (PlantUML)
 2. Sécurité : authentification Basic (Jakarta Security) + CORS — fait
    2b. Économie du quota Gemini : fournisseur `mock` (LLM_PROVIDER), cache, une seule nouvelle tentative sur 503 — fait
 3. Extension Chrome MV3 (side panel, menu contextuel) — fait
-4. Clients PHP et Python
+4. Clients PHP et Python — fait
 5. Application mobile React Native
 6. Extensions : text-to-speech, traduction vocale, LLM local optionnel
 7. Diagrammes UML + README final

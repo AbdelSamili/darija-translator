@@ -323,3 +323,113 @@ dans le panneau.
 | « Cet utilisateur n'a pas le rôle translator » | utilisateur sans rôle (403) |
 | « L'extension n'a pas l'autorisation d'accéder à … » | URL modifiée sans avoir cliqué sur Enregistrer (permission non accordée) |
 | « Quota du modèle de traduction épuisé » | quota Gemini gratuit atteint (429) : passer en `LLM_PROVIDER=mock` |
+
+## Client Python
+
+Dossier `clients/python/` : `client.py` contient la classe `TranslatorClient` (bibliothèque `requests`,
+authentification Basic) et une interface en ligne de commande.
+
+### Installation (cmd)
+
+```bat
+cd clients\python
+python -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements-dev.txt
+```
+
+(`requirements.txt` suffit pour utiliser le client ; `requirements-dev.txt` ajoute `pytest`.)
+
+### Configuration
+
+| Variable | Rôle | Par défaut |
+|---|---|---|
+| `TRANSLATOR_URL` | URL du service | `http://localhost:9080` |
+| `TRANSLATOR_USERNAME` | utilisateur Basic | aucun (obligatoire) |
+| `TRANSLATOR_PASSWORD` | mot de passe | aucun (obligatoire) |
+
+### Utilisation
+
+```bat
+set TRANSLATOR_USERNAME=alice
+set TRANSLATOR_PASSWORD=monMotDePasse
+python client.py "Hello, how are you?"
+python client.py "Bonjour" --source fr
+python client.py "Good morning" --json
+echo Thank you | python client.py
+```
+
+Pour afficher l'arabe dans la console : `chcp 65001` (le client écrit en UTF-8).
+
+En bibliothèque :
+
+```python
+from client import TranslatorClient, TranslatorError
+
+client = TranslatorClient.from_env()          # ou TranslatorClient(url, utilisateur, mot_de_passe)
+try:
+    result = client.translate("Where is the train station?", source_language="en")
+    print(result.translation, result.model, result.duration_ms, result.cached)
+except TranslatorError as err:
+    print(err)
+```
+
+### Erreurs
+
+Chaque cas lève une exception dédiée (toutes héritent de `TranslatorError`) ; la ligne de commande affiche le message
+sur la sortie d'erreur et renvoie un code de sortie distinct.
+
+| Cas | Exception | Code de sortie |
+|---|---|---|
+| serveur injoignable ou délai dépassé | `ServerUnreachableError` | 3 |
+| 401 identifiants incorrects | `AuthenticationError` | 4 |
+| 403 rôle `translator` manquant | `ForbiddenError` | 4 |
+| 429 quota épuisé | `QuotaExceededError` | 5 |
+| 502 / 503 erreur ou absence du LLM | `UpstreamError` | 6 |
+| texte vide ou trop long, 400 | `InvalidInputError` | 2 |
+| identifiants non définis | `ConfigurationError` | 2 |
+| autre erreur HTTP | `TranslatorError` | 1 |
+
+### Tests
+
+```bat
+cd clients\python
+python -m pytest
+```
+
+Les tests (28) remplacent `requests.Session` par une fausse session : **aucun appel réseau**, ni au serveur ni à Gemini.
+Ils couvrent le succès (URL, corps JSON, identifiants Basic), chaque code d'erreur, le serveur injoignable, le délai
+dépassé, la validation, la configuration et la ligne de commande.
+
+## Client PHP
+
+Dossier `clients/php/` : une page web (`index.php`) avec un formulaire. Elle appelle l'API avec cURL et l'authentification
+Basic (`TranslatorClient.php`), puis affiche la traduction en arabe, de droite à gauche. Aucune dépendance Composer.
+
+### Prérequis
+
+- PHP 8.1 ou plus récent, avec l'extension **cURL** : dans `php.ini`, décommentez `extension=curl` (et
+  `extension_dir = "ext"` si besoin). Vérification : `php -m` doit lister `curl`.
+- Installation sous Windows, par exemple : `winget install PHP.PHP.8.4`, puis ajoutez le dossier de PHP au `PATH`.
+  Si `php.ini` n'existe pas, copiez `php.ini-development` en `php.ini` dans ce dossier.
+
+### Configuration
+
+```bat
+cd clients\php
+copy config.example.php config.php
+```
+
+Renseignez `base_url`, `username` et `password` dans `config.php`. Ce fichier contient le mot de passe : il est
+**ignoré par git** ; seul `config.example.php` est versionné.
+
+### Lancement
+
+```bat
+cd clients\php
+php -S localhost:8000
+```
+
+Ouvrez http://localhost:8000, saisissez un texte (« Good morning ») et cliquez sur Traduire. La page affiche les mêmes
+messages d'erreur clairs que les autres clients (serveur injoignable, 401, 403, 429, 502, 503), ainsi que
+`config.php` manquant ou extension cURL non activée. Tout le texte affiché est échappé (`htmlspecialchars`).
