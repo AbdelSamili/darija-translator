@@ -33,6 +33,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 (string) ($config['base_url'] ?? 'http://localhost:9080'),
                 (string) ($config['username'] ?? ''),
                 (string) ($config['password'] ?? ''),
+                35,
+                (string) ($config['transport'] ?? 'stream'),
             );
             $result = $client->translate($text, $source);
         } catch (TranslatorException $ex) {
@@ -114,7 +116,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
       <label>Darija</label>
       <div class="result" dir="rtl" lang="ar"><?= e($result['translation']) ?></div>
       <div class="meta">
-        <?= e($result['model']) ?> · <?= $result['durationMs'] ?> ms<?= $result['cached'] ? ' · depuis le cache' : '' ?>
+        <?= e($result['model']) ?> · <?= $result['durationMs'] ?> ms<?= $result['cached'] ? ' · depuis le cache' : '' ?> · transport <?= e($client->transport()) ?>
       </div>
     </section>
   <?php endif; ?>

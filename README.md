@@ -403,15 +403,47 @@ dépassé, la validation, la configuration et la ligne de commande.
 
 ## Client PHP
 
-Dossier `clients/php/` : une page web (`index.php`) avec un formulaire. Elle appelle l'API avec cURL et l'authentification
-Basic (`TranslatorClient.php`), puis affiche la traduction en arabe, de droite à gauche. Aucune dépendance Composer.
+Dossier `clients/php/` : une page web (`index.php`) avec un formulaire. Elle appelle l'API avec l'authentification Basic
+(`TranslatorClient.php`), puis affiche la traduction en arabe, de droite à gauche. Aucune dépendance Composer.
 
-### Prérequis
+### Transport HTTP : flux PHP natifs, sans extension
 
-- PHP 8.1 ou plus récent, avec l'extension **cURL** : dans `php.ini`, décommentez `extension=curl` (et
-  `extension_dir = "ext"` si besoin). Vérification : `php -m` doit lister `curl`.
-- Installation sous Windows, par exemple : `winget install PHP.PHP.8.4`, puis ajoutez le dossier de PHP au `PATH`.
-  Si `php.ini` n'existe pas, copiez `php.ini-development` en `php.ini` dans ce dossier.
+Par défaut, `TranslatorClient` utilise les **flux PHP natifs** : `file_get_contents()` avec un contexte
+`stream_context_create()` (méthode `POST`, en-tête `Authorization: Basic …`, `Content-Type: application/json`,
+`ignore_errors` à `true` pour lire le corps JSON des réponses 4xx/5xx, délai maximum). Ces fonctions font partie du cœur
+de PHP : **aucune extension à activer** pour appeler le serveur en `http://`. Une URL en `https://` demanderait en plus
+l'extension `openssl`.
+
+cURL reste possible avec `'transport' => 'curl'` dans `config.php`, mais n'est utilisé que si l'extension `curl` est
+chargée ; sinon le client revient automatiquement aux flux natifs. Sur certains postes Windows, une stratégie de
+contrôle des applications bloque le chargement de `php_curl.dll` : avec les flux natifs, ce blocage n'a aucune
+conséquence. La page affiche le transport utilisé sous la traduction.
+
+Modules nécessaires, tous présents dans une installation PHP standard sans `php.ini` : `standard`, `json`, `pcre`
+(vérification : `php -m`), avec `allow_url_fopen = On` (valeur par défaut).
+
+### Installer PHP et le lancer depuis son chemin winget
+
+```bat
+winget install PHP.PHP.8.4
+```
+
+winget n'ajoute pas toujours PHP au `PATH`. Dans ce cas, appelez `php.exe` par son chemin complet :
+
+```bat
+"%LOCALAPPDATA%\Microsoft\WinGet\Packages\PHP.PHP.8.4_Microsoft.Winget.Source_8wekyb3d8bbwe\php.exe" -v
+```
+
+Pour la session cmd en cours, vous pouvez aussi l'ajouter au `PATH` :
+
+```bat
+set PATH=%LOCALAPPDATA%\Microsoft\WinGet\Packages\PHP.PHP.8.4_Microsoft.Winget.Source_8wekyb3d8bbwe;%PATH%
+php -v
+php -m
+```
+
+(Si le nom du dossier diffère, cherchez-le avec `dir "%LOCALAPPDATA%\Microsoft\WinGet\Packages" | findstr PHP`.)
+PHP 8.1 ou plus récent est requis.
 
 ### Configuration
 
@@ -420,8 +452,14 @@ cd clients\php
 copy config.example.php config.php
 ```
 
-Renseignez `base_url`, `username` et `password` dans `config.php`. Ce fichier contient le mot de passe : il est
-**ignoré par git** ; seul `config.example.php` est versionné.
+Renseignez `base_url`, `username` et `password` dans `config.php`. Ce fichier est **ignoré par git** ; seul
+`config.example.php` est versionné. Chaque valeur peut aussi venir d'une variable d'environnement (`TRANSLATOR_URL`,
+`TRANSLATOR_USERNAME`, `TRANSLATOR_PASSWORD`), ce qui évite d'écrire le mot de passe dans un fichier :
+
+```bat
+set TRANSLATOR_USERNAME=alice
+set TRANSLATOR_PASSWORD=monMotDePasse
+```
 
 ### Lancement
 
@@ -430,6 +468,17 @@ cd clients\php
 php -S localhost:8000
 ```
 
-Ouvrez http://localhost:8000, saisissez un texte (« Good morning ») et cliquez sur Traduire. La page affiche les mêmes
-messages d'erreur clairs que les autres clients (serveur injoignable, 401, 403, 429, 502, 503), ainsi que
-`config.php` manquant ou extension cURL non activée. Tout le texte affiché est échappé (`htmlspecialchars`).
+(ou `"%LOCALAPPDATA%\Microsoft\WinGet\Packages\PHP.PHP.8.4_Microsoft.Winget.Source_8wekyb3d8bbwe\php.exe" -S localhost:8000`)
+
+Ouvrez http://localhost:8000, saisissez « Good morning » et cliquez sur Traduire : la page affiche `صباح الخير` (mode mock).
+Les erreurs s'affichent avec un message clair :
+
+| Cas | Message |
+|---|---|
+| serveur arrêté ou mauvaise `base_url` | « Impossible de joindre le serveur … » |
+| mauvais mot de passe (401) | « Authentification refusée (401) … » |
+| rôle manquant (403), quota (429), erreur du LLM (502/503) | message dédié, avec le détail renvoyé par le serveur |
+| texte vide, trop long ou non UTF-8 | message de validation, sans appel au serveur |
+| `config.php` absent | « Fichier config.php introuvable … » |
+
+Tout le texte affiché est échappé (`htmlspecialchars`).
