@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<server description="Darija Translator">
+
+    <featureManager>
+        <feature>restfulWS-3.1</feature>
+        <feature>jsonb-3.0</feature>
+        <feature>jsonp-2.1</feature>
+        <feature>cdi-4.0</feature>
+        <!-- appSecurity-5.0 sera ajoutée à l'étape sécurité (authentification Basic) -->
+    </featureManager>
+
+    <variable name="http.port" defaultValue="9080"/>
+    <variable name="https.port" defaultValue="9443"/>
+
+    <httpEndpoint id="defaultHttpEndpoint" host="*"
+                  httpPort="${http.port}" httpsPort="${https.port}"/>
+
+    <webApplication location="darija-translator.war" contextRoot="/"/>
+
+    <logging consoleLogLevel="INFO"/>
+</server>

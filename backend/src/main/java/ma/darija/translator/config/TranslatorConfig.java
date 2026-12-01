@@ -1,0 +1,76 @@
+package ma.darija.translator.config;
+
+import jakarta.enterprise.context.ApplicationScoped;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.time.Duration;
+import java.util.Map;
+import java.util.Properties;
+
+/**
+ * Configuration du service : variables d'environnement d'abord, puis valeurs par défaut
+ * de {@code translator.properties}.
+ */
+@ApplicationScoped
+public class TranslatorConfig {
+
+    private static final String RESOURCE = "/translator.properties";
+
+    private final Map<String, String> env;
+    private final Properties defaults;
+
+    public TranslatorConfig() {
+        this(System.getenv(), loadDefaults());
+    }
+
+    /** Constructeur pour les tests. */
+    public TranslatorConfig(Map<String, String> env, Properties defaults) {
+        this.env = env;
+        this.defaults = defaults;
+    }
+
+    private static Properties loadDefaults() {
+        Properties p = new Properties();
+        try (InputStream in = TranslatorConfig.class.getResourceAsStream(RESOURCE)) {
+            if (in != null) {
+                p.load(new java.io.InputStreamReader(in, java.nio.charset.StandardCharsets.UTF_8));
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException("Impossible de lire " + RESOURCE, e);
+        }
+        return p;
+    }
+
+    private String value(String envName, String propertyName, String fallback) {
+        String fromEnv = env.get(envName);
+        if (fromEnv != null && !fromEnv.isBlank()) {
+            return fromEnv.trim();
+        }
+        return defaults.getProperty(propertyName, fallback).trim();
+    }
+
+    /** Clé API Gemini, ou {@code null} si absente. */
+    public String geminiApiKey() {
+        String key = env.get("GEMINI_API_KEY");
+        return (key == null || key.isBlank()) ? null : key.trim();
+    }
+
+    public String geminiModel() {
+        return value("GEMINI_MODEL", "gemini.model", "");
+    }
+
+    public String geminiBaseUrl() {
+        return value("GEMINI_BASE_URL", "gemini.baseUrl",
+                "https://generativelanguage.googleapis.com/v1beta");
+    }
+
+    public Duration geminiTimeout() {
+        return Duration.ofSeconds(Long.parseLong(value("GEMINI_TIMEOUT_SECONDS", "gemini.timeout.seconds", "30")));
+    }
+
+    public int maxTextLength() {
+        return Integer.parseInt(value("TRANSLATION_MAX_LENGTH", "translation.maxLength", "2000"));
+    }
+}
