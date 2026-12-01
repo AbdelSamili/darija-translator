@@ -1,0 +1,36 @@
+# Java / Maven / Open Liberty
+target/
+wlp/
+*.class
+*.jar
+!.mvn/wrapper/maven-wrapper.jar
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# Node / React Native / Expo
+node_modules/
+.expo/
+dist/
+web-build/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# PHP
+vendor/
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Divers
+*.log
+.DS_Store
+Thumbs.db
