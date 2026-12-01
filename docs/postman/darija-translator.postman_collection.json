@@ -1,0 +1,143 @@
+{
+  "info": {
+    "name": "Darija Translator",
+    "description": "Service REST de traduction en darija (Jakarta REST + Jakarta Security, authentification Basic).\nRenseigner les variables de la collection : baseUrl, username/password (rôle translator), noRoleUser/noRolePassword (utilisateur sans rôle).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:9080" },
+    { "key": "username", "value": "alice" },
+    { "key": "password", "value": "" },
+    { "key": "noRoleUser", "value": "bob" },
+    { "key": "noRolePassword", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "Health (public)",
+      "request": { "method": "GET", "url": "{{baseUrl}}/api/health" },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('200 sans authentification', () => pm.response.to.have.status(200));",
+        "pm.test('status UP', () => pm.expect(pm.response.json().status).to.eql('UP'));"
+      ]}}]
+    },
+    {
+      "name": "Traduire (bons identifiants) → 200",
+      "request": {
+        "method": "POST",
+        "auth": { "type": "basic", "basic": [
+          { "key": "username", "value": "{{username}}", "type": "string" },
+          { "key": "password", "value": "{{password}}", "type": "string" }
+        ]},
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"text\": \"Hello, how are you today?\",\n  \"sourceLanguage\": \"en\"\n}" },
+        "url": "{{baseUrl}}/api/translate"
+      },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('200 OK', () => pm.response.to.have.status(200));",
+        "pm.test('contient translation, model, durationMs', () => {",
+        "  const b = pm.response.json();",
+        "  pm.expect(b).to.have.property('translation');",
+        "  pm.expect(b).to.have.property('model');",
+        "  pm.expect(b).to.have.property('durationMs');",
+        "});"
+      ]}}]
+    },
+    {
+      "name": "Traduire (détection automatique) → 200",
+      "request": {
+        "method": "POST",
+        "auth": { "type": "basic", "basic": [
+          { "key": "username", "value": "{{username}}", "type": "string" },
+          { "key": "password", "value": "{{password}}", "type": "string" }
+        ]},
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"text\": \"Où se trouve la gare ?\"\n}" },
+        "url": "{{baseUrl}}/api/translate"
+      },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('200 OK', () => pm.response.to.have.status(200));"
+      ]}}]
+    },
+    {
+      "name": "Sans identifiants → 401",
+      "request": {
+        "method": "POST",
+        "auth": { "type": "noauth" },
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"text\": \"Hello\"\n}" },
+        "url": "{{baseUrl}}/api/translate"
+      },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('401', () => pm.response.to.have.status(401));",
+        "pm.test('en-tête WWW-Authenticate: Basic', () => pm.expect(pm.response.headers.get('WWW-Authenticate')).to.include('Basic'));"
+      ]}}]
+    },
+    {
+      "name": "Mauvais identifiants → 401",
+      "request": {
+        "method": "POST",
+        "auth": { "type": "basic", "basic": [
+          { "key": "username", "value": "{{username}}", "type": "string" },
+          { "key": "password", "value": "mauvais-mot-de-passe", "type": "string" }
+        ]},
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"text\": \"Hello\"\n}" },
+        "url": "{{baseUrl}}/api/translate"
+      },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('401', () => pm.response.to.have.status(401));"
+      ]}}]
+    },
+    {
+      "name": "Utilisateur sans rôle → 403",
+      "request": {
+        "method": "POST",
+        "auth": { "type": "basic", "basic": [
+          { "key": "username", "value": "{{noRoleUser}}", "type": "string" },
+          { "key": "password", "value": "{{noRolePassword}}", "type": "string" }
+        ]},
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"text\": \"Hello\"\n}" },
+        "url": "{{baseUrl}}/api/translate"
+      },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('403', () => pm.response.to.have.status(403));"
+      ]}}]
+    },
+    {
+      "name": "Texte vide → 400",
+      "request": {
+        "method": "POST",
+        "auth": { "type": "basic", "basic": [
+          { "key": "username", "value": "{{username}}", "type": "string" },
+          { "key": "password", "value": "{{password}}", "type": "string" }
+        ]},
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"text\": \"   \"\n}" },
+        "url": "{{baseUrl}}/api/translate"
+      },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('400', () => pm.response.to.have.status(400));",
+        "pm.test('INVALID_INPUT', () => pm.expect(pm.response.json().error).to.eql('INVALID_INPUT'));"
+      ]}}]
+    },
+    {
+      "name": "CORS preflight (extension Chrome) → 204",
+      "request": {
+        "method": "OPTIONS",
+        "auth": { "type": "noauth" },
+        "header": [
+          { "key": "Origin", "value": "chrome-extension://abcdefghijklmnopabcdefghijklmnop" },
+          { "key": "Access-Control-Request-Method", "value": "POST" },
+          { "key": "Access-Control-Request-Headers", "value": "authorization,content-type" }
+        ],
+        "url": "{{baseUrl}}/api/translate"
+      },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('204', () => pm.response.to.have.status(204));",
+        "pm.test('origine autorisée', () => pm.expect(pm.response.headers.get('Access-Control-Allow-Origin')).to.include('chrome-extension://'));",
+        "pm.test('Authorization autorisé', () => pm.expect(pm.response.headers.get('Access-Control-Allow-Headers')).to.include('Authorization'));"
+      ]}}]
+    }
+  ]
+}

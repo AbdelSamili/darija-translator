@@ -1,5 +1,6 @@
 package ma.darija.translator.rest;
 
+import jakarta.annotation.security.RolesAllowed;
 import jakarta.enterprise.context.RequestScoped;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.Consumes;
@@ -13,8 +14,9 @@ import ma.darija.translator.rest.dto.TranslationResponse;
 import ma.darija.translator.service.TranslationResult;
 import ma.darija.translator.service.TranslationService;
 
-/** Ressource REST de traduction : POST /api/translate. */
+/** Ressource REST de traduction : POST /api/translate, réservée au rôle "translator". */
 @Path("/translate")
+@RolesAllowed("translator")
 @RequestScoped
 public class TranslatorResource {
 

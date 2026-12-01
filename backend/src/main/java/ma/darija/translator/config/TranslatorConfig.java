@@ -73,4 +73,31 @@ public class TranslatorConfig {
     public int maxTextLength() {
         return Integer.parseInt(value("TRANSLATION_MAX_LENGTH", "translation.maxLength", "2000"));
     }
+
+    /** Valeur brute d'une variable d'environnement, ou {@code null} si absente ou vide. */
+    public String env(String name) {
+        String v = env.get(name);
+        return (v == null || v.isBlank()) ? null : v.trim();
+    }
+
+    /** Utilisateur principal (rôle translator) : TRANSLATOR_USER. */
+    public String translatorUser() {
+        return env("TRANSLATOR_USER");
+    }
+
+    /** Hash PBKDF2 du mot de passe de l'utilisateur principal : TRANSLATOR_PASSWORD_HASH. */
+    public String translatorPasswordHash() {
+        return env("TRANSLATOR_PASSWORD_HASH");
+    }
+
+    /** Chemin facultatif d'un fichier d'utilisateurs : TRANSLATOR_USERS_FILE. */
+    public String usersFile() {
+        return env("TRANSLATOR_USERS_FILE");
+    }
+
+    /** Origines CORS autorisées (motifs séparés par des virgules, '*' = joker). */
+    public String corsAllowedOrigins() {
+        return value("CORS_ALLOWED_ORIGINS", "cors.allowedOrigins",
+                "chrome-extension://*,http://localhost:*,http://127.0.0.1:*");
+    }
 }

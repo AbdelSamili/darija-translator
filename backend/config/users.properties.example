@@ -1,0 +1,13 @@
+# Fichier d'utilisateurs facultatif (TRANSLATOR_USERS_FILE=chemin\vers\users.properties).
+# Copier en users.properties (ignoré par git). Aucun mot de passe en clair : uniquement des hash PBKDF2.
+# Générer un hash (cmd, dans backend\, après mvn compile) :
+#   java -cp target\classes ma.darija.translator.security.PasswordHasher monMotDePasse
+#
+# <nom>.password = hash PBKDF2
+# <nom>.roles    = rôles séparés par des virgules (vide = authentifié mais sans droit de traduire → 403)
+
+alice.password=PBKDF2WithHmacSHA512:210000:REMPLACER_SEL:REMPLACER_HASH
+alice.roles=translator
+
+bob.password=PBKDF2WithHmacSHA512:210000:REMPLACER_SEL:REMPLACER_HASH
+bob.roles=

@@ -32,8 +32,8 @@ docs/uml/           diagrammes UML (PlantUML)
 
 ## Étapes prévues
 0. Initialisation du monorepo (structure, CLAUDE.md, .gitignore, hook git) — fait
-1. Backend : `TranslatorResource.translate()` + appel à l'API Gemini
-2. Sécurité : authentification Basic (Jakarta Security)
+1. Backend : `TranslatorResource.translate()` + appel à l'API Gemini — fait
+2. Sécurité : authentification Basic (Jakarta Security) + CORS — fait
 3. Extension Chrome MV3 (side panel, menu contextuel)
 4. Clients PHP et Python
 5. Application mobile React Native
@@ -47,4 +47,5 @@ docs/uml/           diagrammes UML (PlantUML)
   Jamais dans le code, jamais dans git. `.env` est ignoré ; seul `.env.example` (sans vraie clé) est versionné.
 - **Modèle Gemini configurable** via `GEMINI_MODEL` (le modèle gratuit change souvent) :
   valeur par défaut dans la configuration, jamais codée en dur dans la logique.
-- Identifiants Basic du service : `TRANSLATOR_USER` / `TRANSLATOR_PASSWORD` (variables d'environnement).
+- Identifiants Basic du service : `TRANSLATOR_USER` / `TRANSLATOR_PASSWORD_HASH` (hash PBKDF2, jamais de mot de passe
+  en clair) ; utilisateurs supplémentaires via `TRANSLATOR_USERS_FILE` (fichier non versionné).

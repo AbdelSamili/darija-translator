@@ -26,6 +26,7 @@ venv/
 vendor/
 
 # Secrets
+users.properties
 .env
 .env.*
 !.env.example

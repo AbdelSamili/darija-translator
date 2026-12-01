@@ -1,5 +1,6 @@
 package ma.darija.translator.rest;
 
+import jakarta.annotation.security.PermitAll;
 import jakarta.enterprise.context.RequestScoped;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.GET;
@@ -13,6 +14,7 @@ import java.util.Map;
 
 /** GET /api/health : état du service, accessible sans authentification. */
 @Path("/health")
+@PermitAll
 @RequestScoped
 public class HealthResource {
 
