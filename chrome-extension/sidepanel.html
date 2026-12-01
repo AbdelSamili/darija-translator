@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Darija Translator</title>
+  <link rel="stylesheet" href="base.css">
+  <link rel="stylesheet" href="sidepanel.css">
+</head>
+<body>
+  <header class="bar">
+    <h1>Darija Translator</h1>
+    <a href="#" id="open-options" class="icon-link" title="Options (serveur et identifiants)">Options</a>
+  </header>
+
+  <main>
+    <section class="field">
+      <div class="field-head">
+        <label for="source">Texte à traduire</label>
+        <select id="source-language" aria-label="Langue du texte">
+          <option value="">Détection auto</option>
+          <option value="en" selected>Anglais</option>
+          <option value="fr">Français</option>
+          <option value="es">Espagnol</option>
+          <option value="ar">Arabe</option>
+          <option value="de">Allemand</option>
+        </select>
+      </div>
+      <textarea id="source" rows="6" maxlength="2000"
+        placeholder="Saisissez un texte, ou sélectionnez-en un sur la page puis clic droit → « Traduire en darija »."></textarea>
+      <div class="field-foot">
+        <span class="hint">Ctrl + Entrée pour traduire</span>
+        <span id="counter" class="hint">0 / 2000</span>
+      </div>
+    </section>
+
+    <button id="translate" class="btn-primary wide">
+      <span id="spinner" class="spinner" hidden></span>
+      <span id="translate-label">Traduire</span>
+    </button>
+
+    <div id="error" class="notice error" role="alert" hidden></div>
+
+    <section class="field">
+      <div class="field-head">
+        <label for="result">Darija</label>
+        <button id="copy" class="btn-secondary small" disabled>Copier</button>
+      </div>
+      <div id="result" class="result" dir="rtl" lang="ar" aria-live="polite" tabindex="0">
+        <span class="placeholder" dir="ltr" lang="fr">La traduction apparaîtra ici.</span>
+      </div>
+      <div id="meta" class="hint meta"></div>
+    </section>
+  </main>
+
+  <script type="module" src="sidepanel.js"></script>
+</body>
+</html>

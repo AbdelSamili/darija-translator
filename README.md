@@ -249,3 +249,77 @@ curl -i -X OPTIONS http://localhost:9080/api/translate -H "Origin: chrome-extens
 
 `-u utilisateur:motdepasse` fait construire l'en-tête `Authorization: Basic ...` par curl. Avec `-v`, on voit cet en-tête
 passer en Base64 : c'est pour cela qu'il faut HTTPS en production.
+
+## Extension Chrome (Manifest V3)
+
+Dossier `chrome-extension/`, en JavaScript sans dépendance ni étape de build (Chrome 116 ou plus récent).
+
+### Fonctionnalités
+
+- **Menu clic droit** : sélectionnez un texte sur une page → clic droit → « Traduire en darija ». Le panneau latéral
+  s'ouvre, le texte sélectionné y est copié automatiquement et la traduction démarre.
+- **Panneau latéral** (`chrome.sidePanel`) affiché à côté de la page : texte source modifiable, langue source
+  (anglais par défaut, ou détection auto), bouton Traduire (ou Ctrl + Entrée), résultat en arabe écrit de droite à
+  gauche, bouton Copier, indicateur de chargement, messages d'erreur clairs (serveur arrêté, identifiants incorrects,
+  rôle manquant, quota épuisé…). Un clic sur l'icône de l'extension ouvre aussi le panneau.
+- **Page d'options** : URL du serveur et identifiants Basic, enregistrés dans `chrome.storage.local`, avec un bouton
+  « Tester la connexion » (appelle `/api/health`, puis traduit « Hello » pour vérifier les identifiants).
+
+### Fichiers
+
+| Fichier | Rôle |
+|---|---|
+| `manifest.json` | déclaration MV3, permissions |
+| `background.js` | service worker : crée le menu contextuel, ouvre le panneau et lui transmet le texte sélectionné |
+| `sidepanel.html/.css/.js` | panneau latéral |
+| `options.html/.css/.js` | page d'options |
+| `lib/api.js` | appels REST (`POST /api/translate` avec l'en-tête Basic, `GET /api/health`) et messages d'erreur |
+| `lib/settings.js` | lecture et validation des réglages |
+
+Le service worker transmet le texte au panneau de deux façons : un message `chrome.runtime.sendMessage` si le panneau
+est déjà ouvert, et `chrome.storage.session` que le panneau lit au chargement s'il vient d'être ouvert.
+
+### Permissions (minimales)
+
+| Permission | Pourquoi |
+|---|---|
+| `sidePanel` | afficher le panneau latéral |
+| `contextMenus` | ajouter « Traduire en darija » au clic droit |
+| `storage` | conserver l'URL du serveur et les identifiants |
+| `host_permissions: http://localhost:9080/*` | appeler le serveur par défaut, et lui seul |
+
+L'extension ne lit pas les pages (pas de `tabs`, `scripting` ni `activeTab`) : le texte sélectionné lui est fourni par
+le menu contextuel. Si vous configurez un autre serveur dans les options, Chrome demande l'autorisation pour **cette seule
+origine** (`optional_host_permissions`) au moment de l'enregistrement, et l'accès à l'ancien serveur est retiré.
+
+### Charger l'extension dans Chrome
+
+1. Démarrez le backend (en mode mock pendant le développement) :
+   ```bat
+   cd backend
+   set LLM_PROVIDER=mock
+   set TRANSLATOR_USER=alice
+   set TRANSLATOR_PASSWORD_HASH=PBKDF2WithHmacSHA512:210000:...
+   mvn liberty:dev
+   ```
+2. Ouvrez `chrome://extensions` et activez le **Mode développeur** (en haut à droite).
+3. Cliquez sur **« Charger l'extension non empaquetée »** et choisissez le dossier `chrome-extension` du dépôt.
+4. Épinglez l'extension (icône puzzle de la barre d'outils) si vous voulez l'avoir sous la main.
+5. Ouvrez les options (bouton « Détails » → « Options de l'extension », ou le lien « Options » du panneau) :
+   URL `http://localhost:9080`, utilisateur `alice` et son mot de passe → **Enregistrer** puis **Tester la connexion**.
+6. Sur n'importe quelle page, sélectionnez « Good morning », clic droit → « Traduire en darija » : le panneau affiche
+   `صباح الخير` (réponse du mock).
+
+Après une modification du code, cliquez sur l'icône ⟳ de l'extension dans `chrome://extensions`, puis fermez et
+rouvrez le panneau. Pour déboguer : « Inspecter les vues : service worker » (menu contextuel), clic droit → Inspecter
+dans le panneau.
+
+### Dépannage
+
+| Message | Cause probable |
+|---|---|
+| « Impossible de joindre le serveur » | backend arrêté, ou mauvaise URL dans les options |
+| « Identifiants incorrects » | utilisateur ou mot de passe faux (401) |
+| « Cet utilisateur n'a pas le rôle translator » | utilisateur sans rôle (403) |
+| « L'extension n'a pas l'autorisation d'accéder à … » | URL modifiée sans avoir cliqué sur Enregistrer (permission non accordée) |
+| « Quota du modèle de traduction épuisé » | quota Gemini gratuit atteint (429) : passer en `LLM_PROVIDER=mock` |

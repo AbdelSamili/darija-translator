@@ -1,0 +1,32 @@
+{
+  "manifest_version": 3,
+  "name": "Darija Translator",
+  "short_name": "Darija",
+  "version": "1.0.0",
+  "description": "Traduit le texte sélectionné en darija marocaine grâce au service REST Darija Translator.",
+  "minimum_chrome_version": "116",
+  "permissions": ["sidePanel", "contextMenus", "storage"],
+  "host_permissions": ["http://localhost:9080/*"],
+  "optional_host_permissions": ["http://*/*", "https://*/*"],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  },
+  "options_page": "options.html",
+  "action": {
+    "default_title": "Ouvrir Darija Translator",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}
