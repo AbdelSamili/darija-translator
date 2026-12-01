@@ -25,9 +25,11 @@ packaging `war`. `POST /api/translate` exige une authentification Basic avec le 
 ```
 TranslatorResource (POST /api/translate)    HealthResource (GET /api/health)
         │
-TranslationService   validation (texte vide, > 2000 caractères, code langue), prompt, mesure de durée
-        │
-LlmClient (interface) ◄── GeminiClient       java.net.http.HttpClient → API Gemini generateContent
+TranslationService   validation (texte vide, > 2000 caractères, code langue), cache, prompt, mesure de durée
+        │                └── TranslationCache (LRU en mémoire)
+LlmClient (interface) ◄── LlmClientProducer choisit selon LLM_PROVIDER :
+        ├── GeminiClient    java.net.http.HttpClient → API Gemini generateContent
+        └── MockLlmClient   réponses simulées, aucun appel réseau
 ```
 
 `TranslatorExceptionMapper` convertit toutes les exceptions en réponse JSON.
@@ -48,6 +50,10 @@ mots de passe hachés avec `PasswordHasher`). `CorsFilter` gère le CORS.
 | `GEMINI_API_KEY` | clé API Gemini (obligatoire pour traduire) | aucune → 503 |
 | `GEMINI_MODEL` | modèle Gemini | `gemini-3.8-flash` (dans `translator.properties`) |
 | `GEMINI_TIMEOUT_SECONDS` | délai max d'un appel à Gemini | `30` |
+| `GEMINI_RETRY_DELAY_MS` | délai avant l'unique nouvelle tentative sur 503 | `2000` |
+| `LLM_PROVIDER` | fournisseur LLM : `gemini` ou `mock` | `gemini` |
+| `MOCK_DELAY_MS` | délai simulé par le mock | `300` |
+| `CACHE_MAX_ENTRIES` | taille max du cache des traductions (0 = désactivé) | `500` |
 | `TRANSLATOR_USER` | utilisateur principal (rôle `translator`) | aucun |
 | `TRANSLATOR_PASSWORD_HASH` | hash PBKDF2 de son mot de passe | aucun |
 | `TRANSLATOR_USERS_FILE` | fichier d'utilisateurs supplémentaires (facultatif) | aucun |
@@ -76,18 +82,28 @@ set TRANSLATOR_PASSWORD_HASH=PBKDF2WithHmacSHA512:210000:...
 mvn liberty:dev
 ```
 
+Pour développer sans consommer le quota Gemini (voir « Économiser le quota Gemini ») :
+
+```bat
+set LLM_PROVIDER=mock
+mvn liberty:dev
+```
+
 Le serveur écoute sur `http://localhost:9080`. En mode dev, les modifications du code sont
 rechargées automatiquement. Tapez `q` puis Entrée pour arrêter.
 
-Tests unitaires (aucun appel réseau, le LLM est remplacé par un faux client ; sécurité et CORS testés sans conteneur) :
+Tests unitaires : ils **n'appellent jamais Gemini**. Le LLM est remplacé par un faux client, le client Gemini est
+testé avec un faux transport HTTP, et Maven lance les tests avec `GEMINI_API_KEY` vide et `LLM_PROVIDER=mock`.
+La sécurité et le CORS sont testés sans conteneur.
 
 ```bat
 cd backend
 mvn test
 ```
 
-Tests d'intégration de la sécurité (`SecurityIT`, contre le serveur lancé ; il faut un utilisateur avec le rôle
-et un utilisateur sans rôle, voir « Utilisateurs et rôles » plus bas) :
+Tests d'intégration de la sécurité (`SecurityIT`). Ils tournent contre le serveur lancé **en mode mock**
+(`set LLM_PROVIDER=mock`), pour ne pas consommer de quota. Il faut un utilisateur avec le rôle et un utilisateur
+sans rôle (voir « Utilisateurs et rôles » plus bas) :
 
 ```bat
 mvn test-compile failsafe:integration-test failsafe:verify -Dit.user=alice -Dit.password=... -Dit.noRoleUser=bob -Dit.noRolePassword=...
@@ -104,13 +120,15 @@ mvn test-compile failsafe:integration-test failsafe:verify -Dit.user=alice -Dit.
 `sourceLanguage` est facultatif : s'il est absent, le modèle détecte la langue. Réponse :
 
 ```json
-{ "translation": "فين كاينة محطة التران؟", "model": "gemini-3.8-flash", "durationMs": 9024 }
+{ "translation": "فين كاينة محطة التران؟", "model": "gemini-3.8-flash", "durationMs": 9024, "cached": false }
 ```
+
+`cached` vaut `true` quand la traduction vient du cache (aucun appel au LLM).
 
 `GET /api/health` (sans authentification) :
 
 ```json
-{ "status": "UP", "model": "gemini-3.8-flash", "llmConfigured": true }
+{ "status": "UP", "provider": "gemini", "model": "gemini-3.8-flash", "llmConfigured": true }
 ```
 
 ### Erreurs
@@ -127,13 +145,24 @@ Toutes les erreurs ont la forme `{"status": 400, "error": "INVALID_INPUT", "mess
 | 502 | `LLM_ERROR` | erreur de Gemini (surcharge, délai dépassé, réponse vide ou bloquée) |
 | 503 | `LLM_NOT_CONFIGURED` | `GEMINI_API_KEY` non définie |
 
-Quand Gemini renvoie une erreur temporaire (500 ou 503), le service réessaie automatiquement
-jusqu'à 2 fois avant de renvoyer 502.
+### Économiser le quota Gemini
 
-Attention : l'offre gratuite est très limitée (le 01/12/2026, Google indiquait 20 requêtes par jour pour
-`gemini-3.8-flash`, et chaque nouvelle tentative compte). Une fois le quota atteint, le service renvoie 429 avec le
-délai indiqué par Google. Vous pouvez alors passer à un autre modèle Flash gratuit avec `GEMINI_MODEL`
-(ex. `gemini-3.6-flash`, qui a son propre quota).
+L'offre gratuite est très limitée : le 01/12/2026, Google indiquait 20 requêtes par jour pour `gemini-3.8-flash`.
+Le service prend trois mesures pour l'économiser :
+
+1. **Fournisseur simulé** (`LLM_PROVIDER=mock`) : aucun appel réseau. Il connaît 10 phrases anglaises courantes
+   (« Good morning » → `صباح الخير`, « Where is the train station? » → `فين كاينة لاگار؟`, « Thank you » → `شكرا بزاف`…),
+   sans tenir compte de la casse ni de la ponctuation finale. Pour tout autre texte, il renvoie
+   `[mock] ترجمة تجريبية : <texte d'origine>`, clairement marqué comme simulé. Il simule un délai de 300 ms.
+   `/api/health` indique `"provider": "mock"`. **C'est le mode à utiliser pendant le développement des clients.**
+2. **Cache en mémoire** : même texte + même langue source (+ même fournisseur et même modèle) → réponse immédiate,
+   `cached: true`, sans appel au LLM. Le cache est LRU, limité à `CACHE_MAX_ENTRIES` entrées (500 par défaut). Il est vidé
+   au redémarrage, et les erreurs n'y sont jamais stockées.
+3. **Nouvelles tentatives limitées** : **aucune** sur 429 (quota épuisé : réessayer consommerait du quota pour rien) ;
+   **une seule** sur 503 (surcharge passagère), après `GEMINI_RETRY_DELAY_MS` (2 s). Les autres erreurs ne sont pas retentées.
+
+Une fois le quota atteint, le service renvoie 429 avec le délai indiqué par Google. Vous pouvez alors passer à un
+autre modèle Flash gratuit avec `GEMINI_MODEL` (ex. `gemini-3.6-flash`, qui a son propre quota) ou au mode mock.
 
 ### Sécurité
 

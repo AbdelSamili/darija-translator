@@ -23,6 +23,11 @@ class FakeLlmClient implements LlmClient {
     }
 
     @Override
+    public String providerName() {
+        return "fake";
+    }
+
+    @Override
     public String modelName() {
         return "fake-model";
     }

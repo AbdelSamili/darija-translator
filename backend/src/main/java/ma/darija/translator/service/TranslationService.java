@@ -9,7 +9,7 @@ import ma.darija.translator.llm.LlmClient;
 
 import java.util.regex.Pattern;
 
-/** Validation de l'entrée, construction du prompt et appel au LLM. */
+/** Validation de l'entrée, cache, construction du prompt et appel au LLM. */
 @ApplicationScoped
 public class TranslationService {
 
@@ -30,19 +30,26 @@ public class TranslationService {
 
     private LlmClient llmClient;
     private int maxLength;
+    private TranslationCache cache;
 
     /** Requis par CDI (proxy). */
     protected TranslationService() {
     }
 
     @Inject
-    public TranslationService(LlmClient llmClient, TranslatorConfig config) {
-        this(llmClient, config.maxTextLength());
+    public TranslationService(LlmClient llmClient, TranslatorConfig config, TranslationCache cache) {
+        this(llmClient, config.maxTextLength(), cache);
     }
 
+    /** Sans cache (tests). */
     public TranslationService(LlmClient llmClient, int maxLength) {
+        this(llmClient, maxLength, new TranslationCache(0));
+    }
+
+    public TranslationService(LlmClient llmClient, int maxLength, TranslationCache cache) {
         this.llmClient = llmClient;
         this.maxLength = maxLength;
+        this.cache = cache;
     }
 
     /**
@@ -55,14 +62,23 @@ public class TranslationService {
         String language = (sourceLanguage == null || sourceLanguage.isBlank()) ? null : sourceLanguage.trim();
 
         long start = System.nanoTime();
-        String raw = llmClient.generate(SYSTEM_INSTRUCTION, buildUserPrompt(text, language));
-        long durationMs = (System.nanoTime() - start) / 1_000_000;
+        String key = TranslationCache.key(llmClient.providerName(), llmClient.modelName(), language, text);
+        var cached = cache.get(key);
+        if (cached.isPresent()) {
+            return new TranslationResult(cached.get(), llmClient.modelName(), elapsedMs(start), true);
+        }
 
+        String raw = llmClient.generate(SYSTEM_INSTRUCTION, buildUserPrompt(text, language));
         String translation = raw == null ? "" : raw.strip();
         if (translation.isEmpty()) {
             throw new LlmException("Le modèle a renvoyé une traduction vide.");
         }
-        return new TranslationResult(translation, llmClient.modelName(), durationMs);
+        cache.put(key, translation);
+        return new TranslationResult(translation, llmClient.modelName(), elapsedMs(start), false);
+    }
+
+    private static long elapsedMs(long startNanos) {
+        return (System.nanoTime() - startNanos) / 1_000_000;
     }
 
     void validate(String text, String sourceLanguage) {

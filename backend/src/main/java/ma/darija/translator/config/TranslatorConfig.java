@@ -74,6 +74,26 @@ public class TranslatorConfig {
         return Integer.parseInt(value("TRANSLATION_MAX_LENGTH", "translation.maxLength", "2000"));
     }
 
+    /** Fournisseur LLM actif : "gemini" (défaut) ou "mock". */
+    public String llmProvider() {
+        return value("LLM_PROVIDER", "llm.provider", "gemini").toLowerCase(java.util.Locale.ROOT);
+    }
+
+    /** Délai simulé par le client mock. */
+    public Duration mockDelay() {
+        return Duration.ofMillis(Long.parseLong(value("MOCK_DELAY_MS", "mock.delayMs", "300")));
+    }
+
+    /** Délai avant l'unique nouvelle tentative sur 503. */
+    public Duration geminiRetryDelay() {
+        return Duration.ofMillis(Long.parseLong(value("GEMINI_RETRY_DELAY_MS", "gemini.retry.delayMs", "2000")));
+    }
+
+    /** Nombre max de traductions en cache (0 = cache désactivé). */
+    public int cacheMaxEntries() {
+        return Integer.parseInt(value("CACHE_MAX_ENTRIES", "cache.maxEntries", "500"));
+    }
+
     /** Valeur brute d'une variable d'environnement, ou {@code null} si absente ou vide. */
     public String env(String name) {
         String v = env.get(name);

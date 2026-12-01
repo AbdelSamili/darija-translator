@@ -31,6 +31,6 @@ public class TranslatorResource {
             throw new InvalidInputException("Corps JSON manquant : {\"text\": \"...\", \"sourceLanguage\": \"en\"}.");
         }
         TranslationResult result = translationService.translate(request.text(), request.sourceLanguage());
-        return new TranslationResponse(result.translation(), result.model(), result.durationMs());
+        return new TranslationResponse(result.translation(), result.model(), result.durationMs(), result.cached());
     }
 }

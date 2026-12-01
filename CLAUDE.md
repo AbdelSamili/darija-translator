@@ -34,6 +34,7 @@ docs/uml/           diagrammes UML (PlantUML)
 0. Initialisation du monorepo (structure, CLAUDE.md, .gitignore, hook git) — fait
 1. Backend : `TranslatorResource.translate()` + appel à l'API Gemini — fait
 2. Sécurité : authentification Basic (Jakarta Security) + CORS — fait
+   2b. Économie du quota Gemini : fournisseur `mock` (LLM_PROVIDER), cache, une seule nouvelle tentative sur 503 — fait
 3. Extension Chrome MV3 (side panel, menu contextuel)
 4. Clients PHP et Python
 5. Application mobile React Native
@@ -45,6 +46,11 @@ docs/uml/           diagrammes UML (PlantUML)
   `Claude-Session`. Le hook local `.git/hooks/commit-msg` refuse ces lignes.
 - **Clé Gemini** : lue uniquement depuis la variable d'environnement `GEMINI_API_KEY`.
   Jamais dans le code, jamais dans git. `.env` est ignoré ; seul `.env.example` (sans vraie clé) est versionné.
+- **Quota Gemini (20 requêtes/jour en gratuit)** : pendant le développement des clients et des extensions
+  (extension Chrome, PHP, Python, mobile, TTS, UML…), le serveur tourne avec **`LLM_PROVIDER=mock`**
+  (`set LLM_PROVIDER=mock` avant `mvn liberty:dev`). Gemini n'est utilisé que pour une vérification finale ponctuelle.
+- **Tests unitaires** : ils n'appellent **jamais** Gemini (faux `LlmClient`, faux transport HTTP ; surefire force
+  `GEMINI_API_KEY` vide et `LLM_PROVIDER=mock`). Les tests d'intégration tournent contre un serveur en mode mock.
 - **Modèle Gemini configurable** via `GEMINI_MODEL` (le modèle gratuit change souvent) :
   valeur par défaut dans la configuration, jamais codée en dur dans la logique.
 - Identifiants Basic du service : `TRANSLATOR_USER` / `TRANSLATOR_PASSWORD_HASH` (hash PBKDF2, jamais de mot de passe

@@ -1,6 +1,6 @@
 package ma.darija.translator.llm;
 
-/** Abstraction d'un modèle de langage (Gemini aujourd'hui, LLM local plus tard). */
+/** Abstraction d'un modèle de langage (Gemini, mock, LLM local plus tard). */
 public interface LlmClient {
 
     /**
@@ -11,6 +11,9 @@ public interface LlmClient {
      * @throws ma.darija.translator.error.LlmException toute autre erreur du LLM
      */
     String generate(String systemInstruction, String userPrompt);
+
+    /** Nom du fournisseur ("gemini", "mock"…). */
+    String providerName();
 
     /** Nom du modèle utilisé. */
     String modelName();

@@ -60,6 +60,13 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <version>3.5.2</version>
+                <configuration>
+                    <!-- Les tests unitaires n'appellent jamais Gemini : pas de clé, fournisseur mock. -->
+                    <environmentVariables>
+                        <GEMINI_API_KEY></GEMINI_API_KEY>
+                        <LLM_PROVIDER>mock</LLM_PROVIDER>
+                    </environmentVariables>
+                </configuration>
             </plugin>
             <plugin>
                 <!-- Tests d'intégration (*IT) contre le serveur lancé -->

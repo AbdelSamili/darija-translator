@@ -26,6 +26,7 @@ public class HealthResource {
     public Map<String, Object> health() {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("status", "UP");
+        body.put("provider", llmClient.providerName());
         body.put("model", llmClient.modelName());
         body.put("llmConfigured", llmClient.isConfigured());
         return body;

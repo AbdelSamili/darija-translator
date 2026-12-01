@@ -1,6 +1,7 @@
 package ma.darija.translator.llm;
 
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.inject.Typed;
 import jakarta.inject.Inject;
 import jakarta.json.Json;
 import jakarta.json.JsonArray;
@@ -21,22 +22,40 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
 /**
  * Client de l'API Google Gemini (endpoint REST {@code models/{model}:generateContent}).
  * La clé est lue depuis {@code GEMINI_API_KEY} et envoyée dans l'en-tête {@code x-goog-api-key}.
+ *
+ * <p>Économie de quota : une seule nouvelle tentative, uniquement sur 503 (surcharge passagère),
+ * après un délai ; jamais sur 429 (quota épuisé : réessayer consommerait du quota pour rien).
+ *
+ * <p>{@code @Typed} : ce bean n'est pas injectable comme {@link LlmClient} ; c'est
+ * {@link LlmClientProducer} qui choisit le fournisseur actif.
  */
 @ApplicationScoped
+@Typed(GeminiClient.class)
 public class GeminiClient implements LlmClient {
 
     private static final Logger LOG = Logger.getLogger(GeminiClient.class.getName());
-    private static final int MAX_RETRIES = 2;
-    private static final long RETRY_DELAY_MS = 1000;
+    static final int MAX_RETRIES = 1;
+
+    /** Réponse HTTP minimale (statut + corps). */
+    record RawResponse(int status, String body) {
+    }
+
+    /** Envoi HTTP, remplaçable dans les tests (aucun appel réseau). */
+    @FunctionalInterface
+    interface Transport {
+        RawResponse send(HttpRequest request) throws IOException, InterruptedException;
+    }
 
     private TranslatorConfig config;
-    private HttpClient httpClient;
+    private Transport transport;
+    private Duration retryDelay;
 
     /** Requis par CDI (proxy). */
     protected GeminiClient() {
@@ -44,14 +63,26 @@ public class GeminiClient implements LlmClient {
 
     @Inject
     public GeminiClient(TranslatorConfig config) {
-        this(config, HttpClient.newBuilder()
-                .connectTimeout(config.geminiTimeout())
-                .build());
+        this(config, httpTransport(config), config.geminiRetryDelay());
     }
 
-    GeminiClient(TranslatorConfig config, HttpClient httpClient) {
+    GeminiClient(TranslatorConfig config, Transport transport, Duration retryDelay) {
         this.config = config;
-        this.httpClient = httpClient;
+        this.transport = transport;
+        this.retryDelay = retryDelay;
+    }
+
+    private static Transport httpTransport(TranslatorConfig config) {
+        HttpClient client = HttpClient.newBuilder().connectTimeout(config.geminiTimeout()).build();
+        return request -> {
+            HttpResponse<String> r = client.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            return new RawResponse(r.statusCode(), r.body());
+        };
+    }
+
+    @Override
+    public String providerName() {
+        return "gemini";
     }
 
     @Override
@@ -81,18 +112,14 @@ public class GeminiClient implements LlmClient {
                         buildRequestBody(systemInstruction, userPrompt), StandardCharsets.UTF_8))
                 .build();
 
-        HttpResponse<String> response;
-        int attempt = 0;
+        RawResponse response;
         try {
-            while (true) {
-                response = httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-                if (!isTransient(response.statusCode()) || attempt >= MAX_RETRIES) {
-                    break;
-                }
-                attempt++;
-                LOG.log(Level.INFO, "Gemini indisponible (HTTP {0}), nouvelle tentative {1}/{2}",
-                        new Object[]{response.statusCode(), attempt, MAX_RETRIES});
-                Thread.sleep(RETRY_DELAY_MS * attempt);
+            response = transport.send(request);
+            for (int retry = 1; retry <= MAX_RETRIES && isTransient(response.status()); retry++) {
+                LOG.log(Level.INFO, "Gemini surchargé (HTTP 503), nouvelle tentative dans {0} ms",
+                        retryDelay.toMillis());
+                Thread.sleep(retryDelay.toMillis());
+                response = transport.send(request);
             }
         } catch (HttpTimeoutException e) {
             throw new LlmException("Gemini n'a pas répondu à temps.", e);
@@ -103,13 +130,13 @@ public class GeminiClient implements LlmClient {
             throw new LlmException("Appel à Gemini interrompu.", e);
         }
 
-        checkStatus(response.statusCode(), response.body());
+        checkStatus(response.status(), response.body());
         return extractText(response.body());
     }
 
-    /** Erreurs temporaires côté Google (surcharge) : on réessaie. Le 429 (quota) n'est pas réessayé. */
+    /** Seule la surcharge passagère (503) justifie une nouvelle tentative ; jamais le 429 (quota). */
     static boolean isTransient(int status) {
-        return status == 500 || status == 503;
+        return status == 503;
     }
 
     /** Construit le corps JSON de la requête generateContent. */

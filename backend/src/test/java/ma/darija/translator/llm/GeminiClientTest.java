@@ -6,6 +6,9 @@ import ma.darija.translator.error.LlmNotConfiguredException;
 import ma.darija.translator.error.LlmQuotaExceededException;
 import org.junit.jupiter.api.Test;
 
+import java.time.Duration;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.Map;
 import java.util.Properties;
 
@@ -75,9 +78,9 @@ class GeminiClientTest {
     }
 
     @Test
-    void seulesLesSurchargesTemporairesSontReessayees() {
+    void seulLe503EstReessaye() {
         assertTrue(GeminiClient.isTransient(503));
-        assertTrue(GeminiClient.isTransient(500));
+        assertFalse(GeminiClient.isTransient(500));
         assertFalse(GeminiClient.isTransient(429));
         assertFalse(GeminiClient.isTransient(400));
     }
@@ -89,8 +92,8 @@ class GeminiClientTest {
 
     @Test
     void cleAbsenteDonneNonConfigureSansAppelReseau() {
-        // HttpClient null : tout appel réseau provoquerait une NullPointerException.
-        GeminiClient client = new GeminiClient(config(Map.of()), null);
+        // Transport null : tout appel réseau provoquerait une NullPointerException.
+        GeminiClient client = new GeminiClient(config(Map.of()), null, Duration.ZERO);
 
         assertFalse(client.isConfigured());
         assertThrows(LlmNotConfiguredException.class, () -> client.generate("sys", "texte"));
@@ -98,9 +101,9 @@ class GeminiClientTest {
 
     @Test
     void leModeleVientDeLEnvironnementPuisDesValeursParDefaut() {
-        assertEquals("modele-par-defaut", new GeminiClient(config(Map.of()), null).modelName());
+        assertEquals("modele-par-defaut", new GeminiClient(config(Map.of()), null, Duration.ZERO).modelName());
         assertEquals("autre-modele",
-                new GeminiClient(config(Map.of("GEMINI_MODEL", "autre-modele")), null).modelName());
+                new GeminiClient(config(Map.of("GEMINI_MODEL", "autre-modele")), null, Duration.ZERO).modelName());
     }
 
     @Test
@@ -109,5 +112,74 @@ class GeminiClientTest {
         assertTrue(body.contains("\"systemInstruction\""));
         assertTrue(body.contains("consigne"));
         assertTrue(body.contains("texte \\\"échappé\\\""));
+    }
+
+    // ---- Nouvelles tentatives, avec un faux transport (aucun appel réseau) ----
+
+    private static final String OK_BODY = """
+            {"candidates":[{"content":{"parts":[{"text":"صباح الخير"}]}}]}
+            """;
+
+    /** Faux transport : renvoie les réponses prévues dans l'ordre et compte les appels. */
+    private static final class ScriptedTransport implements GeminiClient.Transport {
+        final Deque<GeminiClient.RawResponse> responses = new ArrayDeque<>();
+        int calls;
+
+        ScriptedTransport then(int status, String body) {
+            responses.add(new GeminiClient.RawResponse(status, body));
+            return this;
+        }
+
+        @Override
+        public GeminiClient.RawResponse send(java.net.http.HttpRequest request) {
+            calls++;
+            assertEquals("fausse-cle", request.headers().firstValue("x-goog-api-key").orElse(""));
+            return responses.removeFirst();
+        }
+    }
+
+    private static GeminiClient clientWith(ScriptedTransport transport) {
+        return new GeminiClient(config(Map.of("GEMINI_API_KEY", "fausse-cle")), transport, Duration.ZERO);
+    }
+
+    @Test
+    void reponseOkEnUnSeulAppel() {
+        ScriptedTransport t = new ScriptedTransport().then(200, OK_BODY);
+        assertEquals("صباح الخير", clientWith(t).generate("sys", "texte"));
+        assertEquals(1, t.calls);
+    }
+
+    @Test
+    void quota429JamaisRetente() {
+        ScriptedTransport t = new ScriptedTransport().then(429, "{\"error\":{\"message\":\"quota\"}}");
+        assertThrows(LlmQuotaExceededException.class, () -> clientWith(t).generate("sys", "texte"));
+        assertEquals(1, t.calls, "un 429 ne doit pas être retenté");
+    }
+
+    @Test
+    void surcharge503RetenteeUneSeuleFois() {
+        ScriptedTransport t = new ScriptedTransport().then(503, "{}").then(503, "{}").then(200, OK_BODY);
+        LlmException e = assertThrows(LlmException.class, () -> clientWith(t).generate("sys", "texte"));
+        assertTrue(e.getMessage().contains("503"));
+        assertEquals(2, t.calls, "au plus une nouvelle tentative");
+    }
+
+    @Test
+    void surcharge503PuisSucces() {
+        ScriptedTransport t = new ScriptedTransport().then(503, "{}").then(200, OK_BODY);
+        assertEquals("صباح الخير", clientWith(t).generate("sys", "texte"));
+        assertEquals(2, t.calls);
+    }
+
+    @Test
+    void erreur500NonRetentee() {
+        ScriptedTransport t = new ScriptedTransport().then(500, "{}");
+        assertThrows(LlmException.class, () -> clientWith(t).generate("sys", "texte"));
+        assertEquals(1, t.calls);
+    }
+
+    @Test
+    void fournisseurGemini() {
+        assertEquals("gemini", new GeminiClient(config(Map.of()), null, Duration.ZERO).providerName());
     }
 }
