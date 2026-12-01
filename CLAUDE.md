@@ -41,6 +41,7 @@ docs/uml/           diagrammes UML (PlantUML)
 6. Extensions : text-to-speech (extension + mobile), traduction vocale (extension), isolation bidi du mock — fait
    (LLM local abandonné : le LLM du projet reste Gemini, pas d'OllamaClient)
 7. Diagrammes UML (PlantUML → PNG dans docs/uml) + README final — fait
+8. README complet (captures, limites, jar exécutable), test en clone vierge, tous les tests, contrôle des secrets, push GitHub — fait
 
 ## Conventions
 - **Commits** : aucune mention de Claude, **pas** de ligne `Co-Authored-By`, **pas** de ligne
