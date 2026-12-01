@@ -50,3 +50,15 @@ main { display: flex; flex-direction: column; gap: 14px; padding: 16px; }
 .placeholder { font-family: var(--font); font-size: 13px; color: var(--muted); display: block; text-align: left; }
 
 .meta { margin-top: 6px; min-height: 18px; }
+
+.head-tools { display: flex; align-items: center; gap: 6px; }
+
+.icon-btn { display: inline-flex; align-items: center; gap: 4px; }
+#mic.listening { background: var(--error-bg); border-color: var(--error-border); color: var(--error-text); }
+#mic.listening svg { animation: pulse 1s ease-in-out infinite; }
+
+@keyframes pulse { 50% { opacity: 0.35; } }
+
+@media (prefers-reduced-motion: reduce) {
+  #mic.listening svg { animation: none; }
+}

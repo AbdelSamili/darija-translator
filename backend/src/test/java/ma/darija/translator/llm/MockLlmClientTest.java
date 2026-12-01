@@ -42,7 +42,21 @@ class MockLlmClientTest {
     void texteInconnuMarqueCommeSimule() {
         String r = translate("The weather is nice in Rabat");
         assertTrue(r.startsWith("[mock]"), r);
-        assertTrue(r.endsWith("The weather is nice in Rabat"), r);
+        assertTrue(r.endsWith("The weather is nice in Rabat" + MockLlmClient.PDI), r);
+    }
+
+    @Test
+    void texteInconnuIsoleAvecFsiEtPdi() {
+        String r = translate("Hello there, friend!");
+        assertEquals(MockLlmClient.MOCK_PREFIX + "⁨Hello there, friend!⁩", r);
+        assertEquals(1, r.chars().filter(c -> c == 0x2068).count());
+        assertEquals(1, r.chars().filter(c -> c == 0x2069).count());
+    }
+
+    @Test
+    void phrasesConnuesSansCaracteresDIsolation() {
+        String r = translate("Good morning");
+        assertTrue(r.indexOf(0x2068) < 0 && r.indexOf(0x2069) < 0, r);
     }
 
     @Test

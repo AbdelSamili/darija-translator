@@ -17,7 +17,7 @@ marocain) à l'aide d'un LLM (**Google Gemini**, offre gratuite), accompagné de
   - client **PHP** ;
   - client **Python** ;
   - application mobile **React Native** (Expo).
-- Extensions : lecture à voix haute (text-to-speech), traduction vocale, LLM local optionnel (ex. Ollama).
+- Extensions : lecture à voix haute (text-to-speech), traduction vocale. (LLM local non retenu : Gemini uniquement.)
 - Livrables : diagrammes UML (classes, déploiement, séquence), README, dépôt GitHub.
 
 ## Structure du dépôt
@@ -38,7 +38,8 @@ docs/uml/           diagrammes UML (PlantUML)
 3. Extension Chrome MV3 (side panel, menu contextuel) — fait
 4. Clients PHP et Python — fait
 5. Application mobile React Native (Expo SDK 58, Expo Go) — fait
-6. Extensions : text-to-speech, traduction vocale, LLM local optionnel
+6. Extensions : text-to-speech (extension + mobile), traduction vocale (extension), isolation bidi du mock — fait
+   (LLM local abandonné : le LLM du projet reste Gemini, pas d'OllamaClient)
 7. Diagrammes UML + README final
 
 ## Conventions

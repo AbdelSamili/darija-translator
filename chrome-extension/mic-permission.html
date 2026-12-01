@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Autoriser le micro — Darija Translator</title>
+  <link rel="stylesheet" href="base.css">
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+  <main class="card">
+    <h1>Autoriser le micro</h1>
+    <p class="intro">
+      La traduction vocale du panneau latéral a besoin du micro. Chrome n'affiche pas la demande d'autorisation
+      dans un panneau latéral : elle se fait une seule fois, sur cette page de l'extension.
+    </p>
+    <p class="hint">
+      L'autorisation est donnée à l'extension (origine <code id="origin"></code>), pas à un site web :
+      elle vaut ensuite pour le panneau. Le micro n'est ouvert que pendant la dictée.
+    </p>
+
+    <div class="actions">
+      <button id="grant" class="btn-primary">Autoriser le micro</button>
+    </div>
+
+    <div id="status" class="notice" role="status" hidden></div>
+  </main>
+  <script type="module" src="mic-permission.js"></script>
+</body>
+</html>

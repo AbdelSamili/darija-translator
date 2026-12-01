@@ -17,6 +17,15 @@
     <section class="field">
       <div class="field-head">
         <label for="source">Texte à traduire</label>
+        <div class="head-tools">
+        <button id="mic" class="btn-secondary small icon-btn" type="button"
+          title="Dicter le texte (traduction vocale)" aria-label="Dicter le texte" aria-pressed="false">
+          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/>
+          </svg>
+          <span id="mic-label">Dicter</span>
+        </button>
         <select id="source-language" aria-label="Langue du texte">
           <option value="">Détection auto</option>
           <option value="en" selected>Anglais</option>
@@ -25,11 +34,12 @@
           <option value="ar">Arabe</option>
           <option value="de">Allemand</option>
         </select>
+        </div>
       </div>
       <textarea id="source" rows="6" maxlength="2000"
         placeholder="Saisissez un texte, ou sélectionnez-en un sur la page puis clic droit → « Traduire en darija »."></textarea>
       <div class="field-foot">
-        <span class="hint">Ctrl + Entrée pour traduire</span>
+        <span id="hint" class="hint">Ctrl + Entrée pour traduire</span>
         <span id="counter" class="hint">0 / 2000</span>
       </div>
     </section>
@@ -44,7 +54,10 @@
     <section class="field">
       <div class="field-head">
         <label for="result">Darija</label>
-        <button id="copy" class="btn-secondary small" disabled>Copier</button>
+        <div class="head-tools">
+          <button id="speak" class="btn-secondary small" disabled title="Lire la traduction à voix haute">Écouter</button>
+          <button id="copy" class="btn-secondary small" disabled>Copier</button>
+        </div>
       </div>
       <div id="result" class="result" dir="rtl" lang="ar" aria-live="polite" tabindex="0">
         <span class="placeholder" dir="ltr" lang="fr">La traduction apparaîtra ici.</span>

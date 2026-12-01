@@ -1,4 +1,4 @@
-// Écran principal : saisie, traduction en darija (affichée de droite à gauche), copie.
+// Écran principal : saisie, traduction en darija (affichée de droite à gauche), copie, lecture à voix haute.
 import { useEffect, useRef, useState } from "react";
 import {
   KeyboardAvoidingView,
@@ -12,6 +12,7 @@ import {
 import * as Clipboard from "expo-clipboard";
 import { MAX_LENGTH, translate } from "../api";
 import { loadSettings } from "../settings";
+import { speakArabic, stopSpeaking } from "../speech";
 import { Button, Notice } from "../components";
 import { colors } from "../theme";
 
@@ -21,9 +22,18 @@ export default function TranslateScreen({ navigation }) {
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
+  const [voiceLanguage, setVoiceLanguage] = useState(null);
+  const [speechError, setSpeechError] = useState(null);
   const copiedTimer = useRef(null);
 
-  useEffect(() => () => clearTimeout(copiedTimer.current), []);
+  useEffect(
+    () => () => {
+      clearTimeout(copiedTimer.current);
+      stopSpeaking(); // on coupe la voix si on quitte l'écran
+    },
+    []
+  );
 
   const trimmedLength = text.trim().length;
   const tooLong = trimmedLength > MAX_LENGTH;
@@ -32,6 +42,11 @@ export default function TranslateScreen({ navigation }) {
     setLoading(true);
     setError(null);
     setCopied(false);
+    setSpeechError(null);
+    if (speaking) {
+      stopSpeaking();
+      setSpeaking(false);
+    }
     try {
       const settings = await loadSettings();
       setResult(await translate(text, settings));
@@ -49,6 +64,23 @@ export default function TranslateScreen({ navigation }) {
     setCopied(true);
     clearTimeout(copiedTimer.current);
     copiedTimer.current = setTimeout(() => setCopied(false), 2000);
+  }
+
+  async function onSpeak() {
+    if (speaking) {
+      await stopSpeaking();
+      setSpeaking(false);
+      return;
+    }
+    if (!result?.translation) return;
+    setSpeechError(null);
+    setSpeaking(true);
+    try {
+      setVoiceLanguage(await speakArabic(result.translation, { onEnd: () => setSpeaking(false) }));
+    } catch (err) {
+      setSpeaking(false);
+      setSpeechError(err.message);
+    }
   }
 
   return (
@@ -92,13 +124,21 @@ export default function TranslateScreen({ navigation }) {
             </Text>
             <Text style={styles.meta}>
               {result.model} · {result.durationMs} ms{result.cached ? " · depuis le cache" : ""}
+              {voiceLanguage ? ` · voix ${voiceLanguage}` : ""}
             </Text>
+            <Button
+              title={speaking ? "Arrêter" : "Écouter"}
+              variant="secondary"
+              onPress={onSpeak}
+              accessibilityLabel={speaking ? "Arrêter la lecture" : "Lire la traduction à voix haute"}
+            />
             <Button
               title={copied ? "Copié ✓" : "Copier"}
               variant="secondary"
               onPress={onCopy}
               accessibilityLabel="Copier la traduction"
             />
+            <Notice message={speechError} />
           </View>
         ) : null}
       </ScrollView>

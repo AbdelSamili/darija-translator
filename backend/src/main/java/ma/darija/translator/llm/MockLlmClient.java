@@ -23,6 +23,14 @@ public class MockLlmClient implements LlmClient {
 
     static final String MOCK_PREFIX = "[mock] ترجمة تجريبية : ";
 
+    /**
+     * Isolation bidirectionnelle Unicode (FIRST STRONG ISOLATE … POP DIRECTIONAL ISOLATE) : le texte d'origine,
+     * souvent en anglais (LTR), est isolé du préfixe arabe (RTL). Sans cela, l'algorithme bidi mélange les deux
+     * sens et les mots ou la ponctuation s'affichent dans le désordre.
+     */
+    static final String FSI = "⁨";
+    static final String PDI = "⁩";
+
     /** Phrases connues (clé normalisée : minuscules, sans ponctuation finale ni espaces multiples). */
     static final Map<String, String> PHRASES = Map.ofEntries(
             Map.entry("hello", "السلام"),
@@ -59,7 +67,7 @@ public class MockLlmClient implements LlmClient {
         sleep();
         String text = extractSourceText(userPrompt);
         String known = PHRASES.get(normalize(text));
-        return known != null ? known : MOCK_PREFIX + text;
+        return known != null ? known : MOCK_PREFIX + FSI + text + PDI;
     }
 
     /** Texte d'origine placé entre les balises {@code <texte>} par TranslationService ; sinon le prompt entier. */

@@ -154,6 +154,12 @@ Le service prend trois mesures pour l'économiser :
    (« Good morning » → `صباح الخير`, « Where is the train station? » → `فين كاينة لاگار؟`, « Thank you » → `شكرا بزاف`…),
    sans tenir compte de la casse ni de la ponctuation finale. Pour tout autre texte, il renvoie
    `[mock] ترجمة تجريبية : <texte d'origine>`, clairement marqué comme simulé. Il simule un délai de 300 ms.
+   Le texte d'origine est entouré des caractères Unicode d'**isolation bidirectionnelle** `U+2068` (FSI, *First
+   Strong Isolate*) et `U+2069` (PDI, *Pop Directional Isolate*). Sans eux, l'algorithme bidi place le texte anglais
+   (gauche → droite) dans le paragraphe arabe (droite → gauche) et mélange l'ordre des mots et de la ponctuation
+   (par exemple, le « ! » final de « Hello there, friend! » s'affichait au début du texte anglais). Avec l'isolation, le texte anglais s'affiche d'un bloc,
+   dans le bon ordre, dans l'extension, l'app mobile et le client PHP. Les clients retirent ces caractères avant la
+   lecture à voix haute.
    `/api/health` indique `"provider": "mock"`. **C'est le mode à utiliser pendant le développement des clients.**
 2. **Cache en mémoire** : même texte + même langue source (+ même fournisseur et même modèle) → réponse immédiate,
    `cached: true`, sans appel au LLM. Le cache est LRU, limité à `CACHE_MAX_ENTRIES` entrées (500 par défaut). Il est vidé
@@ -163,6 +169,41 @@ Le service prend trois mesures pour l'économiser :
 
 Une fois le quota atteint, le service renvoie 429 avec le délai indiqué par Google. Vous pouvez alors passer à un
 autre modèle Flash gratuit avec `GEMINI_MODEL` (ex. `gemini-3.6-flash`, qui a son propre quota) ou au mode mock.
+
+### Démo avec Gemini : passer du mode mock au vrai modèle
+
+Pendant le développement, le serveur tourne en `LLM_PROVIDER=mock`. Pour la démonstration :
+
+1. Arrêtez le serveur : `q` puis Entrée dans la fenêtre de `mvn liberty:dev`. Les variables d'environnement ne sont
+   lues **qu'au démarrage** : le rechargement à chaud du mode dev ne les prend pas en compte, il faut redémarrer.
+2. Dans la **même fenêtre cmd** (les `set` ne valent que pour cette fenêtre), définissez :
+
+   ```bat
+   cd backend
+   set LLM_PROVIDER=gemini
+   set GEMINI_API_KEY=votre-cle
+   rem facultatif : changer de modèle Flash gratuit si le quota du modèle par défaut est épuisé
+   set GEMINI_MODEL=gemini-3.8-flash
+   rem toujours nécessaires (déjà définis si c'est la même fenêtre)
+   set TRANSLATOR_USER=alice
+   set TRANSLATOR_PASSWORD_HASH=PBKDF2WithHmacSHA512:210000:...
+   mvn liberty:dev
+   ```
+
+   (`set LLM_PROVIDER=` sans valeur revient aussi à `gemini`, la valeur par défaut.)
+3. Vérifiez : `curl http://localhost:9080/api/health` doit afficher `"provider":"gemini"` et `"llmConfigured":true`.
+   Avec `"llmConfigured":false`, la clé n'est pas vue par le serveur (mauvaise fenêtre cmd) : les traductions
+   renverraient 503.
+4. Les clients (extension, PHP, Python, mobile) n'ont **rien à changer** : même URL, mêmes identifiants. La réponse
+   indique maintenant le modèle Gemini au lieu de `mock-darija`.
+
+**Le cache économise le quota pendant la démo** : retraduire la même phrase avec la même langue source renvoie
+immédiatement `"cached": true`, **sans appel à Gemini ni consommation de quota**. Astuce : traduisez une fois les phrases
+prévues pour la démo (une requête chacune), puis rejouez-les autant que nécessaire gratuitement. Le cache est en
+mémoire : il est vidé au redémarrage du serveur. Il distingue le fournisseur et le modèle, donc une traduction simulée
+n'est jamais resservie en mode Gemini.
+
+Pour revenir au mode mock après la démo : `q`, puis `set LLM_PROVIDER=mock` et `mvn liberty:dev`.
 
 ### Sécurité
 
@@ -262,6 +303,11 @@ Dossier `chrome-extension/`, en JavaScript sans dépendance ni étape de build (
   (anglais par défaut, ou détection auto), bouton Traduire (ou Ctrl + Entrée), résultat en arabe écrit de droite à
   gauche, bouton Copier, indicateur de chargement, messages d'erreur clairs (serveur arrêté, identifiants incorrects,
   rôle manquant, quota épuisé…). Un clic sur l'icône de l'extension ouvre aussi le panneau.
+- **Lecture à voix haute** : bouton « Écouter » à côté de « Copier » (`speechSynthesis`, voir
+  « Lecture à voix haute et traduction vocale » plus bas).
+- **Traduction vocale** : bouton « Dicter » (micro). La reconnaissance vocale du navigateur (Web Speech API,
+  `webkitSpeechRecognition`) remplit le texte source pendant que vous parlez, dans la langue choisie dans le menu ;
+  après une pause (ou un clic sur « Stop »), la traduction démarre puis est lue automatiquement à voix haute.
 - **Page d'options** : URL du serveur et identifiants Basic, enregistrés dans `chrome.storage.local`, avec un bouton
   « Tester la connexion » (appelle `/api/health`, puis traduit « Hello » pour vérifier les identifiants).
 
@@ -275,6 +321,8 @@ Dossier `chrome-extension/`, en JavaScript sans dépendance ni étape de build (
 | `options.html/.css/.js` | page d'options |
 | `lib/api.js` | appels REST (`POST /api/translate` avec l'en-tête Basic, `GET /api/health`) et messages d'erreur |
 | `lib/settings.js` | lecture et validation des réglages |
+| `lib/speech.js` | synthèse vocale (choix de la voix arabe) et aide à la reconnaissance vocale |
+| `mic-permission.html/.js` | page qui demande l'autorisation du micro (voir ci-dessous) |
 
 Le service worker transmet le texte au panneau de deux façons : un message `chrome.runtime.sendMessage` si le panneau
 est déjà ouvert, et `chrome.storage.session` que le panneau lit au chargement s'il vient d'être ouvert.
@@ -291,6 +339,25 @@ est déjà ouvert, et `chrome.storage.session` que le panneau lit au chargement 
 L'extension ne lit pas les pages (pas de `tabs`, `scripting` ni `activeTab`) : le texte sélectionné lui est fourni par
 le menu contextuel. Si vous configurez un autre serveur dans les options, Chrome demande l'autorisation pour **cette seule
 origine** (`optional_host_permissions`) au moment de l'enregistrement, et l'accès à l'ancien serveur est retiré.
+
+La lecture à voix haute et la dictée n'ajoutent **aucune permission** au manifeste : `speechSynthesis` et
+`webkitSpeechRecognition` sont des API web (la permission `tts` ne servirait que pour `chrome.tts`, non utilisé).
+
+#### Autorisation du micro dans une extension
+
+Le micro est une autorisation du navigateur, pas du manifeste. Dans un **panneau latéral**, Chrome n'affiche pas la
+fenêtre de demande : la reconnaissance échoue tout de suite (`not-allowed`). L'extension procède donc ainsi :
+
+1. au clic sur « Dicter », le panneau vérifie l'état avec `navigator.permissions.query({ name: "microphone" })` ;
+2. si le micro n'est pas encore autorisé, il ouvre la page `mic-permission.html` de l'extension dans un onglet
+   (`chrome.tabs.create`, sans permission `tabs`) ;
+3. sur cette page, le bouton « Autoriser le micro » appelle `getUserMedia({ audio: true })` : Chrome affiche sa demande
+   normale. L'autorisation est accordée à l'origine `chrome-extension://<id>`, donc **valable aussi pour le panneau**.
+   Le flux audio est coupé immédiatement : le micro n'est utilisé que pendant la dictée ;
+4. on revient au panneau et on clique à nouveau sur « Dicter » (une seule fois suffit, l'autorisation est mémorisée).
+
+En cas de refus, la page explique comment réautoriser (icône à gauche de la barre d'adresse → Micro, ou
+`chrome://settings/content/microphone`).
 
 ### Charger l'extension dans Chrome
 
@@ -323,6 +390,9 @@ dans le panneau.
 | « Cet utilisateur n'a pas le rôle translator » | utilisateur sans rôle (403) |
 | « L'extension n'a pas l'autorisation d'accéder à … » | URL modifiée sans avoir cliqué sur Enregistrer (permission non accordée) |
 | « Quota du modèle de traduction épuisé » | quota Gemini gratuit atteint (429) : passer en `LLM_PROVIDER=mock` |
+| « Aucune voix arabe n'est installée » | installer la voix arabe de Windows (voir plus bas) |
+| « Aucune parole détectée » | parler juste après le clic sur « Dicter » ; vérifier le micro sélectionné dans Chrome |
+| « … nécessite une connexion Internet » | la reconnaissance vocale de Chrome passe par les serveurs de Google |
 
 ## Client Python
 
@@ -495,6 +565,8 @@ Application Expo (SDK 58, JavaScript) dans `mobile/`, testée sur téléphone av
   corriger l'URL ou les identifiants.
 - **Écran Réglages** : URL du serveur, utilisateur, mot de passe, stockés chiffrés avec **`expo-secure-store`**
   (Keystore Android / Keychain iOS) ; bouton « Tester la connexion » (`GET /api/health` puis une petite traduction).
+- **Lecture à voix haute** : bouton « Écouter » / « Arrêter » sous la traduction (**`expo-speech`**, synthèse vocale
+  du système : AVSpeechSynthesizer sur iPhone). La voix utilisée s'affiche (ex. « voix ar-SA »).
 - Appels asynchrones avec `fetch` + authentification **Basic** (encodage UTF-8), délai max 35 s (`AbortController`).
 
 ### Fichiers
@@ -508,6 +580,8 @@ Application Expo (SDK 58, JavaScript) dans `mobile/`, testée sur téléphone av
 | `src/settings.js` | lecture / écriture dans `expo-secure-store` |
 | `src/url.js` | validation de l'URL (refuse `localhost`) |
 | `src/config.js` | URL par défaut |
+| `src/speech.js` | lecture à voix haute (`expo-speech`, choix de la voix arabe) |
+| `__tests__/speech.test.js` | tests Jest de la lecture (`expo-speech` simulé) |
 | `__tests__/api.test.js` | tests Jest (`fetch` simulé, aucun appel réseau) |
 
 ### Le téléphone doit joindre le PC
@@ -570,3 +644,43 @@ Dans le terminal Expo : `r` recharge l'app, `j` ouvre le débogueur.
 cd mobile
 npm test
 ```
+
+## Lecture à voix haute et traduction vocale
+
+| Client | Lecture de la traduction | Dictée du texte source |
+|---|---|---|
+| Extension Chrome | `speechSynthesis` (bouton « Écouter ») | Web Speech API (`webkitSpeechRecognition`, bouton « Dicter ») |
+| App mobile | `expo-speech` (bouton « Écouter ») | — (le clavier iOS propose déjà la dictée) |
+
+### Choix de la voix : pas de voix darija
+
+Les moteurs de synthèse vocale (Windows, Chrome, iOS, Android) ne proposent en général **aucune voix darija**. Les deux
+clients choisissent donc la voix **arabe** la plus proche disponible sur l'appareil :
+
+1. `ar-MA` (arabe du Maroc) si elle existe ;
+2. sinon `ar-SA` (arabe d'Arabie saoudite, c'est-à-dire de l'arabe standard) ;
+3. sinon n'importe quelle autre voix `ar-*` ; à langue égale, une voix locale ou « améliorée » est préférée.
+
+**Limite** : ces voix sont faites pour l'arabe standard. Elles lisent l'écriture arabe de la traduction, mais la
+prononciation des mots propres à la darija (`لاگار`, `بزاف`, `كيداير`…) et des emprunts au français est approximative,
+et la lettre `گ` (g marocain) peut être mal lue. La lecture reste compréhensible, sans l'accent marocain. Si aucune voix
+arabe n'est installée, un message l'indique :
+
+- **Windows / Chrome** : Paramètres → Heure et langue → Voix (ou Langue et région) → ajouter une voix **Arabe**, puis
+  redémarrer Chrome. Chrome peut aussi proposer des voix en ligne.
+- **iPhone** : une voix `ar-SA` (Majed) est fournie avec iOS ; une version « améliorée » se télécharge dans
+  Réglages → Accessibilité → Contenu énoncé → Voix → Arabe. Si l'iPhone est en **mode silencieux** (bouton latéral),
+  la lecture peut être muette : désactivez-le et montez le volume.
+
+### Reconnaissance vocale (extension)
+
+- La langue de la dictée suit le menu de langue source (anglais → `en-US`, français → `fr-FR`, espagnol → `es-ES`,
+  arabe → `ar-MA`, allemand → `de-DE`, détection auto → `en-US`).
+- Dans Chrome, l'audio est envoyé aux serveurs de Google pour être transcrit : il faut une connexion Internet.
+- Le micro doit être autorisé une fois pour l'extension (voir « Autorisation du micro dans une extension »).
+
+### Tests
+
+- Extension : `lib/speech.js` (choix de la voix, langue de dictée, nettoyage du texte) vérifié avec Node ; la lecture
+  et la dictée elles-mêmes se testent dans Chrome (son et micro réels).
+- Mobile : `__tests__/speech.test.js` (Jest, `expo-speech` simulé) ; écoute réelle sur l'iPhone via Expo Go.
