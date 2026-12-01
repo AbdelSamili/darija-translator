@@ -70,6 +70,18 @@ public class TranslatorConfig {
         return Duration.ofSeconds(Long.parseLong(value("GEMINI_TIMEOUT_SECONDS", "gemini.timeout.seconds", "30")));
     }
 
+    /**
+     * Niveau de raisonnement (thinking) demandé à Gemini : {@code thinkingConfig.thinkingLevel}.
+     * Une traduction n'a pas besoin de raisonner : on demande le niveau le plus bas accepté par le modèle.
+     * {@code none} (ou {@code off}) : aucun {@code thinkingConfig} n'est envoyé (défaut du modèle).
+     *
+     * @return le niveau, ou {@code null} s'il ne faut rien envoyer
+     */
+    public String geminiThinkingLevel() {
+        String level = value("GEMINI_THINKING_LEVEL", "gemini.thinkingLevel", "low").toLowerCase(java.util.Locale.ROOT);
+        return (level.isEmpty() || level.equals("none") || level.equals("off")) ? null : level;
+    }
+
     public int maxTextLength() {
         return Integer.parseInt(value("TRANSLATION_MAX_LENGTH", "translation.maxLength", "2000"));
     }

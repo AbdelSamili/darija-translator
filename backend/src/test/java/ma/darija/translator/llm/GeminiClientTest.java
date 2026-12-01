@@ -15,6 +15,7 @@ import java.util.Properties;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -108,10 +109,49 @@ class GeminiClientTest {
 
     @Test
     void leCorpsDeRequeteContientConsigneEtTexte() {
-        String body = GeminiClient.buildRequestBody("consigne", "texte \"échappé\"");
+        String body = GeminiClient.buildRequestBody("consigne", "texte \"échappé\"", "low");
         assertTrue(body.contains("\"systemInstruction\""));
         assertTrue(body.contains("consigne"));
         assertTrue(body.contains("texte \\\"échappé\\\""));
+    }
+
+    @Test
+    void leRaisonnementEstReduitDansLaRequete() {
+        String body = GeminiClient.buildRequestBody("consigne", "texte", "low");
+        assertTrue(body.contains("\"generationConfig\":{\"thinkingConfig\":{\"thinkingLevel\":\"low\"}}"), body);
+        assertFalse(body.contains("thinkingBudget"), "thinkingBudget est déprécié et incompatible avec thinkingLevel");
+    }
+
+    @Test
+    void sansNiveauDeRaisonnementAucunThinkingConfig() {
+        assertFalse(GeminiClient.buildRequestBody("consigne", "texte", null).contains("thinkingConfig"));
+    }
+
+    @Test
+    void niveauDeRaisonnementConfigurable() {
+        assertEquals("low", config(Map.of()).geminiThinkingLevel(), "défaut : niveau le plus bas de gemini-3.8-flash");
+        assertEquals("minimal", config(Map.of("GEMINI_THINKING_LEVEL", "MINIMAL")).geminiThinkingLevel());
+        assertNull(config(Map.of("GEMINI_THINKING_LEVEL", "none")).geminiThinkingLevel());
+    }
+
+    @Test
+    void leCorpsEnvoyeContientLeNiveauConfigure() throws Exception {
+        ScriptedTransport t = new ScriptedTransport().then(200, OK_BODY);
+        t.capture = true;
+        new GeminiClient(config(Map.of("GEMINI_API_KEY", "fausse-cle", "GEMINI_THINKING_LEVEL", "minimal")),
+                t, Duration.ZERO).generate("sys", "texte");
+        assertTrue(t.lastBody.contains("\"thinkingLevel\":\"minimal\""), t.lastBody);
+    }
+
+    @Test
+    void delaiDepasseIndiqueLaValeurDuDelai() {
+        GeminiClient.Transport timeout = r -> {
+            throw new java.net.http.HttpTimeoutException("request timed out");
+        };
+        LlmException e = assertThrows(LlmException.class, () -> new GeminiClient(
+                config(Map.of("GEMINI_API_KEY", "fausse-cle", "GEMINI_TIMEOUT_SECONDS", "45")),
+                timeout, Duration.ZERO).generate("sys", "texte"));
+        assertTrue(e.getMessage().contains("45 s"), e.getMessage());
     }
 
     // ---- Nouvelles tentatives, avec un faux transport (aucun appel réseau) ----
@@ -124,6 +164,8 @@ class GeminiClientTest {
     private static final class ScriptedTransport implements GeminiClient.Transport {
         final Deque<GeminiClient.RawResponse> responses = new ArrayDeque<>();
         int calls;
+        boolean capture;
+        String lastBody = "";
 
         ScriptedTransport then(int status, String body) {
             responses.add(new GeminiClient.RawResponse(status, body));
@@ -133,9 +175,40 @@ class GeminiClientTest {
         @Override
         public GeminiClient.RawResponse send(java.net.http.HttpRequest request) {
             calls++;
+            if (capture) {
+                lastBody = readBody(request);
+            }
             assertEquals("fausse-cle", request.headers().firstValue("x-goog-api-key").orElse(""));
             return responses.removeFirst();
         }
+    }
+
+    /** Lit le corps d'une HttpRequest (BodyPublisher synchrone, en mémoire). */
+    private static String readBody(java.net.http.HttpRequest request) {
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        request.bodyPublisher().orElseThrow().subscribe(new java.util.concurrent.Flow.Subscriber<java.nio.ByteBuffer>() {
+            @Override
+            public void onSubscribe(java.util.concurrent.Flow.Subscription s) {
+                s.request(Long.MAX_VALUE);
+            }
+
+            @Override
+            public void onNext(java.nio.ByteBuffer b) {
+                byte[] bytes = new byte[b.remaining()];
+                b.get(bytes);
+                out.writeBytes(bytes);
+            }
+
+            @Override
+            public void onError(Throwable t) {
+                throw new AssertionError(t);
+            }
+
+            @Override
+            public void onComplete() {
+            }
+        });
+        return out.toString(java.nio.charset.StandardCharsets.UTF_8);
     }
 
     private static GeminiClient clientWith(ScriptedTransport transport) {

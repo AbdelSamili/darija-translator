@@ -17,7 +17,15 @@ public class LlmClientProducer {
     @Produces
     @ApplicationScoped
     LlmClient llmClient(TranslatorConfig config, Instance<GeminiClient> gemini, Instance<MockLlmClient> mock) {
-        return select(config.llmProvider(), gemini::get, mock::get);
+        LlmClient client = select(config.llmProvider(), gemini::get, mock::get);
+        if ("gemini".equals(client.providerName())) {
+            String thinking = config.geminiThinkingLevel();
+            LOG.info("Gemini : délai max d'un appel " + config.geminiTimeout().toSeconds()
+                    + " s (GEMINI_TIMEOUT_SECONDS), raisonnement "
+                    + (thinking == null ? "par défaut du modèle" : "\"" + thinking + "\"")
+                    + " (GEMINI_THINKING_LEVEL)");
+        }
+        return client;
     }
 
     static LlmClient select(String provider, Supplier<? extends LlmClient> gemini, Supplier<? extends LlmClient> mock) {

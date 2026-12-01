@@ -7,6 +7,7 @@ import jakarta.json.Json;
 import jakarta.json.JsonArray;
 import jakarta.json.JsonException;
 import jakarta.json.JsonObject;
+import jakarta.json.JsonObjectBuilder;
 import jakarta.json.JsonReader;
 import jakarta.json.JsonValue;
 import ma.darija.translator.config.TranslatorConfig;
@@ -32,6 +33,10 @@ import java.util.logging.Logger;
  *
  * <p>Économie de quota : une seule nouvelle tentative, uniquement sur 503 (surcharge passagère),
  * après un délai ; jamais sur 429 (quota épuisé : réessayer consommerait du quota pour rien).
+ *
+ * <p>Le raisonnement (thinking) du modèle est réduit au minimum ({@code GEMINI_THINKING_LEVEL}) :
+ * une traduction n'en a pas besoin, et il rallonge fortement le temps de réponse.
+ * Le temps de réponse de chaque appel est écrit dans les logs.
  *
  * <p>{@code @Typed} : ce bean n'est pas injectable comme {@link LlmClient} ; c'est
  * {@link LlmClientProducer} qui choisit le fournisseur actif.
@@ -109,20 +114,22 @@ public class GeminiClient implements LlmClient {
                 .header("Content-Type", "application/json; charset=UTF-8")
                 .header("x-goog-api-key", apiKey)
                 .POST(HttpRequest.BodyPublishers.ofString(
-                        buildRequestBody(systemInstruction, userPrompt), StandardCharsets.UTF_8))
+                        buildRequestBody(systemInstruction, userPrompt, config.geminiThinkingLevel()),
+                        StandardCharsets.UTF_8))
                 .build();
 
         RawResponse response;
         try {
-            response = transport.send(request);
+            response = timedSend(request, 1);
             for (int retry = 1; retry <= MAX_RETRIES && isTransient(response.status()); retry++) {
                 LOG.log(Level.INFO, "Gemini surchargé (HTTP 503), nouvelle tentative dans {0} ms",
                         retryDelay.toMillis());
                 Thread.sleep(retryDelay.toMillis());
-                response = transport.send(request);
+                response = timedSend(request, retry + 1);
             }
         } catch (HttpTimeoutException e) {
-            throw new LlmException("Gemini n'a pas répondu à temps.", e);
+            throw new LlmException("Gemini n'a pas répondu à temps (délai max : "
+                    + config.geminiTimeout().toSeconds() + " s, réglable avec GEMINI_TIMEOUT_SECONDS).", e);
         } catch (IOException e) {
             throw new LlmException("Impossible de joindre l'API Gemini : " + e.getMessage(), e);
         } catch (InterruptedException e) {
@@ -134,14 +141,44 @@ public class GeminiClient implements LlmClient {
         return extractText(response.body());
     }
 
+    /** Envoie la requête et journalise le temps de réponse de Gemini (succès, erreur HTTP ou délai dépassé). */
+    private RawResponse timedSend(HttpRequest request, int attempt) throws IOException, InterruptedException {
+        long start = System.nanoTime();
+        try {
+            RawResponse response = transport.send(request);
+            LOG.log(Level.INFO, "Appel Gemini (modèle {0}, tentative {1}) : HTTP {2} en {3} ms",
+                    new Object[]{modelName(), attempt, response.status(), elapsedMillis(start)});
+            return response;
+        } catch (HttpTimeoutException e) {
+            LOG.log(Level.WARNING, "Appel Gemini (modèle {0}, tentative {1}) : pas de réponse après {2} ms "
+                            + "(délai max GEMINI_TIMEOUT_SECONDS = {3} s)",
+                    new Object[]{modelName(), attempt, elapsedMillis(start), config.geminiTimeout().toSeconds()});
+            throw e;
+        } catch (IOException e) {
+            LOG.log(Level.WARNING, "Appel Gemini (modèle {0}, tentative {1}) : échec réseau après {2} ms : {3}",
+                    new Object[]{modelName(), attempt, elapsedMillis(start), e.getMessage()});
+            throw e;
+        }
+    }
+
+    /** Durée écoulée en ms, sous forme de texte (évite le séparateur de milliers de MessageFormat). */
+    private static String elapsedMillis(long startNanos) {
+        return Long.toString((System.nanoTime() - startNanos) / 1_000_000);
+    }
+
     /** Seule la surcharge passagère (503) justifie une nouvelle tentative ; jamais le 429 (quota). */
     static boolean isTransient(int status) {
         return status == 503;
     }
 
-    /** Construit le corps JSON de la requête generateContent. */
-    static String buildRequestBody(String systemInstruction, String userPrompt) {
-        JsonObject body = Json.createObjectBuilder()
+    /**
+     * Construit le corps JSON de la requête generateContent.
+     *
+     * @param thinkingLevel niveau de raisonnement ({@code generationConfig.thinkingConfig.thinkingLevel}),
+     *                      ou {@code null} pour laisser le défaut du modèle
+     */
+    static String buildRequestBody(String systemInstruction, String userPrompt, String thinkingLevel) {
+        JsonObjectBuilder body = Json.createObjectBuilder()
                 .add("systemInstruction", Json.createObjectBuilder()
                         .add("parts", Json.createArrayBuilder()
                                 .add(Json.createObjectBuilder().add("text", systemInstruction))))
@@ -149,9 +186,12 @@ public class GeminiClient implements LlmClient {
                         .add(Json.createObjectBuilder()
                                 .add("role", "user")
                                 .add("parts", Json.createArrayBuilder()
-                                        .add(Json.createObjectBuilder().add("text", userPrompt)))))
-                .build();
-        return body.toString();
+                                        .add(Json.createObjectBuilder().add("text", userPrompt)))));
+        if (thinkingLevel != null) {
+            body.add("generationConfig", Json.createObjectBuilder()
+                    .add("thinkingConfig", Json.createObjectBuilder().add("thinkingLevel", thinkingLevel)));
+        }
+        return body.build().toString();
     }
 
     /** Convertit un statut HTTP d'erreur de Gemini en exception métier. */

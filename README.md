@@ -189,7 +189,8 @@ qui s'appuie sur `UserRepository` (utilisateurs lus depuis l'environnement ou un
 |---|---|---|
 | `GEMINI_API_KEY` | clé API Gemini (obligatoire en mode Gemini) | aucune → 503 |
 | `GEMINI_MODEL` | modèle Gemini | `gemini-3.8-flash` (dans `translator.properties`) |
-| `GEMINI_TIMEOUT_SECONDS` | délai max d'un appel à Gemini | `30` |
+| `GEMINI_TIMEOUT_SECONDS` | délai max d'un appel HTTP à Gemini, en secondes | `30` |
+| `GEMINI_THINKING_LEVEL` | niveau de raisonnement (thinking) demandé au modèle ; `none` = défaut du modèle | `low` |
 | `GEMINI_RETRY_DELAY_MS` | délai avant l'unique nouvelle tentative sur 503 | `2000` |
 | `LLM_PROVIDER` | fournisseur LLM : `gemini` ou `mock` | `gemini` |
 | `MOCK_DELAY_MS` | délai simulé par le mock | `300` |
@@ -203,6 +204,30 @@ qui s'appuie sur `UserRepository` (utilisateurs lus depuis l'environnement ou un
 Le modèle par défaut est `gemini-3.8-flash` : c'est le Flash stable disponible dans l'offre gratuite
 (documentation Google consultée le 01/12/2026). `gemini-2.5-flash` est déprécié. Si le modèle
 gratuit change, il suffit de définir `GEMINI_MODEL`, sans toucher au code.
+
+#### Raisonnement du modèle et délai d'appel
+
+Les modèles Gemini 3 « réfléchissent » avant de répondre (*thinking*), ce qui peut rallonger fortement le temps de
+réponse ; avec le niveau par défaut de `gemini-3.8-flash` (`medium`), `/api/translate` pouvait renvoyer
+`502 « Gemini n'a pas répondu à temps »`. Une traduction n'a pas besoin de raisonnement : le service envoie donc
+`"generationConfig": {"thinkingConfig": {"thinkingLevel": "low"}}`. `low` est le niveau le plus bas accepté par
+`gemini-3.8-flash` (il n'accepte pas `minimal`, et le raisonnement ne peut pas y être complètement désactivé).
+Avec `gemini-3.6-flash`, on peut descendre à `set GEMINI_THINKING_LEVEL=minimal`.
+`thinkingBudget` n'est pas utilisé : il est déprécié, et l'envoyer avec `thinkingLevel` provoque une erreur 400.
+
+Le délai maximum d'**un** appel à Gemini vaut **30 s** (`gemini.timeout.seconds` dans `translator.properties`),
+modifiable avec `set GEMINI_TIMEOUT_SECONDS=45`. Avec la nouvelle tentative sur 503, une requête peut durer
+au plus 2 × 30 s + 2 s. Les clients (extension, mobile, PHP) attendent 35 s : si vous augmentez ce délai, un
+client peut abandonner avant le serveur.
+
+Le délai et le niveau de raisonnement sont affichés au démarrage, et chaque appel est journalisé avec son temps de
+réponse (console de `mvn liberty:dev` et `target\liberty\wlp\usr\servers\defaultServer\logs\messages.log`) :
+
+```
+I Gemini : délai max d'un appel 30 s (GEMINI_TIMEOUT_SECONDS), raisonnement "low" (GEMINI_THINKING_LEVEL)
+I Appel Gemini (modèle gemini-3.8-flash, tentative 1) : HTTP 200 en 1834 ms
+W Appel Gemini (modèle gemini-3.8-flash, tentative 1) : pas de réponse après 30012 ms (délai max GEMINI_TIMEOUT_SECONDS = 30 s)
+```
 
 Les variables ne sont lues **qu'au démarrage** : après un `set`, il faut redémarrer le serveur (`q` puis Entrée,
 puis `mvn liberty:dev`). Les `set` ne valent que pour la fenêtre cmd où ils ont été tapés.
@@ -306,7 +331,7 @@ Toutes les erreurs ont la forme `{"status": 400, "error": "INVALID_INPUT", "mess
 | 401 | `UNAUTHORIZED` | identifiants absents ou incorrects (avec l'en-tête `WWW-Authenticate: Basic realm="darija-translator"`) |
 | 403 | `FORBIDDEN` | utilisateur authentifié sans le rôle `translator` |
 | 429 | `LLM_QUOTA_EXCEEDED` | quota gratuit Gemini dépassé |
-| 502 | `LLM_ERROR` | erreur de Gemini (surcharge, délai dépassé, réponse vide ou bloquée) |
+| 502 | `LLM_ERROR` | erreur de Gemini (surcharge, délai `GEMINI_TIMEOUT_SECONDS` dépassé, réponse vide ou bloquée) |
 | 503 | `LLM_NOT_CONFIGURED` | `GEMINI_API_KEY` non définie |
 
 ### Économiser le quota Gemini
@@ -829,7 +854,7 @@ Aucun test n'appelle Gemini.
 
 | Partie | Commande (cmd) | Contenu |
 |---|---|---|
-| Backend, tests unitaires | `cd backend` puis `mvn test` | 85 tests : service, cache, mock, client Gemini avec faux transport HTTP, sécurité, CORS, mapping des erreurs |
+| Backend, tests unitaires | `cd backend` puis `mvn test` | 90 tests : service, cache, mock, client Gemini avec faux transport HTTP, sécurité, CORS, mapping des erreurs |
 | Backend, intégration | voir ci-dessous | 10 tests `SecurityIT` contre un serveur lancé en mode mock (200, 401, 403, 400, CORS) |
 | Client Python | `cd clients\python` puis `python -m pytest` (venv activé) | 28 tests avec une fausse `requests.Session`, aucun appel réseau |
 | Application mobile | `cd mobile` puis `npm test` | 35 tests Jest (`fetch` et `expo-speech` simulés) |
