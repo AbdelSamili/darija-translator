@@ -482,3 +482,91 @@ Les erreurs s'affichent avec un message clair :
 | `config.php` absent | « Fichier config.php introuvable … » |
 
 Tout le texte affiché est échappé (`htmlspecialchars`).
+
+## Application mobile (React Native / Expo)
+
+Application Expo (SDK 58, JavaScript) dans `mobile/`, testée sur téléphone avec **Expo Go**.
+
+### Fonctionnalités
+
+- **Écran Traduire** : saisie du texte (compteur /2000), bouton Traduire, indicateur de chargement, résultat en
+  arabe affiché de droite à gauche (`writingDirection: 'rtl'`), sélectionnable, bouton **Copier**
+  (`expo-clipboard`), modèle / durée / cache ; erreurs claires avec raccourci « Ouvrir les réglages » quand il faut
+  corriger l'URL ou les identifiants.
+- **Écran Réglages** : URL du serveur, utilisateur, mot de passe, stockés chiffrés avec **`expo-secure-store`**
+  (Keystore Android / Keychain iOS) ; bouton « Tester la connexion » (`GET /api/health` puis une petite traduction).
+- Appels asynchrones avec `fetch` + authentification **Basic** (encodage UTF-8), délai max 35 s (`AbortController`).
+
+### Fichiers
+
+| Fichier | Rôle |
+|---|---|
+| `App.js` | navigation (React Navigation, native stack) |
+| `src/screens/TranslateScreen.js` | écran principal |
+| `src/screens/SettingsScreen.js` | réglages |
+| `src/api.js` | client HTTP (`translate`, `checkConnection`, messages d'erreur) |
+| `src/settings.js` | lecture / écriture dans `expo-secure-store` |
+| `src/url.js` | validation de l'URL (refuse `localhost`) |
+| `src/config.js` | URL par défaut |
+| `__tests__/api.test.js` | tests Jest (`fetch` simulé, aucun appel réseau) |
+
+### Le téléphone doit joindre le PC
+
+- **Pas de `localhost`** : sur le téléphone, `localhost` désigne le téléphone. L'URL doit contenir l'**adresse IP du
+  PC sur le Wi-Fi** : `ipconfig`, carte « Wi-Fi », ligne « Adresse IPv4 » (ignorer les cartes VMware/VirtualBox).
+  L'URL par défaut est `extra.defaultServerUrl` dans `mobile/app.json` (ici `http://100.103.113.171:9080`) ; on
+  peut la surcharger avec `set EXPO_PUBLIC_SERVER_URL=http://IP:9080` avant `npx expo start`, ou la modifier dans
+  l'écran Réglages (prioritaire). Si l'IP du PC change, corrigez-la dans les Réglages.
+- **Serveur sur toutes les interfaces** : `server.xml` déclare `<httpEndpoint host="*">`, Liberty écoute donc sur
+  `0.0.0.0:9080` (vérifier : `netstat -ano | findstr :9080`). Rien à changer.
+- **Pare-feu Windows** : il faut une règle entrante pour `java.exe` (port 9080) et `node.exe` (Metro, port 8081).
+  Windows la propose au premier lancement ; sinon, dans un **cmd administrateur** :
+
+  ```bat
+  netsh advfirewall firewall add rule name="Darija Translator 9080" dir=in action=allow protocol=TCP localport=9080 profile=any
+  netsh advfirewall firewall add rule name="Expo Metro 8081" dir=in action=allow protocol=TCP localport=8081 profile=any
+  ```
+- **Test réseau** : dans le navigateur du téléphone, ouvrir `http://<IP du PC>:9080/api/health` → doit afficher
+  `{"status":"UP",...}`. Sinon l'app ne pourra pas non plus joindre le serveur.
+- **Wi-Fi d'école / campus** : ces réseaux isolent souvent les appareils entre eux (le test ci-dessus échoue). Activez
+  alors le **partage de connexion** du téléphone, connectez-y le PC, reprenez la nouvelle IP (`ipconfig`) dans les
+  Réglages et relancez `npx expo start`. (`npx expo start --tunnel` ne tunnelise que Metro, pas le serveur Java.)
+
+### HTTP non chiffré (développement)
+
+Le service est en `http://` pendant le développement. **Expo Go** autorise déjà le trafic en clair. Pour un build
+natif (`npx expo run:android`, EAS), `mobile/app.json` active `android.usesCleartextTraffic` via le plugin
+`expo-build-properties`, et `NSAllowsArbitraryLoads` côté iOS. Ces réglages sont **réservés au développement** :
+en production, le service doit être en HTTPS (le mot de passe Basic circule sinon en clair) et ces options retirées.
+
+### Lancer (cmd)
+
+Le serveur Java doit tourner (`set LLM_PROVIDER=mock` puis `mvn liberty:dev` dans `backend`).
+
+```bat
+cd mobile
+npm install
+set REACT_NATIVE_PACKAGER_HOSTNAME=100.103.113.171
+npx expo start
+```
+
+`REACT_NATIVE_PACKAGER_HOSTNAME` force l'IP annoncée dans le QR code (sans elle, Expo peut choisir l'IP d'une carte
+VMware injoignable depuis le téléphone).
+
+### Ouvrir dans Expo Go
+
+1. Installer **Expo Go** (Play Store / App Store), en version compatible SDK 58.
+2. Téléphone et PC sur le même réseau.
+3. Android : dans Expo Go, « Scan QR code » sur le QR affiché par `npx expo start`. iPhone : scanner le QR avec
+   l'appareil photo. À défaut, saisir l'URL `exp://100.103.113.171:8081` dans Expo Go.
+4. Dans l'app : **Réglages** → vérifier l'URL, saisir l'utilisateur (ex. `alice`) et le mot de passe →
+   « Tester la connexion » → **Enregistrer**. Revenir, saisir « Good morning » → **Traduire**.
+
+Dans le terminal Expo : `r` recharge l'app, `j` ouvre le débogueur.
+
+### Tests
+
+```bat
+cd mobile
+npm test
+```
