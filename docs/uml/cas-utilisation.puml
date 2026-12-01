@@ -32,9 +32,13 @@ mobUser --> UC4
 extUser --> UC2
 extUser --> UC3
 
+' include : du cas de base vers le cas inclus
 UC1 ..> UC6 : <<include>>
-UC2 ..> UC1 : <<include>>
+UC2 ..> UC6 : <<include>>
+' extend : de l'extension vers le cas de base
 UC3 ..> UC1 : <<extend>>
 UC4 ..> UC1 : <<extend>>
+' UC5 (Configurer l'URL et les identifiants) : cas séparé, sans include ni extend
 UC1 --> gemini
+UC2 --> gemini
 @enduml
