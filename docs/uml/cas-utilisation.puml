@@ -1,0 +1,40 @@
+@startuml cas-utilisation
+!pragma layout smetana
+title Darija Translator — diagramme de cas d'utilisation
+
+skinparam shadowing false
+skinparam defaultFontSize 12
+left to right direction
+
+actor Utilisateur as user
+actor "Utilisateur de\nl'extension Chrome" as extUser
+actor "Utilisateur de\nl'app mobile" as mobUser
+actor "Utilisateur des clients\nPHP / Python" as cliUser
+actor "API Google Gemini\n<<système externe>>" as gemini
+
+user <|-- extUser
+user <|-- mobUser
+user <|-- cliUser
+
+rectangle "Darija Translator (service REST + clients)" {
+  usecase "Configurer l'URL et les identifiants\n(options, Réglages, config PHP / env Python)" as UC5
+  usecase "Traduire un texte\nen darija" as UC1
+  usecase "S'authentifier\n(HTTP Basic)" as UC6
+  usecase "Écouter la traduction\n(speechSynthesis / expo-speech)" as UC4
+  usecase "Traduire une sélection\n(clic droit → panneau latéral)" as UC2
+  usecase "Dicter le texte\n(reconnaissance vocale)" as UC3
+}
+
+user --> UC5
+user --> UC1
+extUser --> UC4
+mobUser --> UC4
+extUser --> UC2
+extUser --> UC3
+
+UC1 ..> UC6 : <<include>>
+UC2 ..> UC1 : <<include>>
+UC3 ..> UC1 : <<extend>>
+UC4 ..> UC1 : <<extend>>
+UC1 --> gemini
+@enduml

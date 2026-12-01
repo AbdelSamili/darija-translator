@@ -1,0 +1,80 @@
+@startuml deploiement
+!pragma layout smetana
+title Darija Translator — diagramme de déploiement
+
+skinparam shadowing false
+skinparam defaultFontSize 12
+skinparam node {
+  BackgroundColor #FDFDFD
+  BorderColor #555555
+}
+left to right direction
+
+node "PC de développement (Windows 11)" <<device>> as pc {
+  node "JVM (Java 25)" <<execution environment>> as jvm {
+    node "Open Liberty\n(mvn liberty:dev)" <<application server>> as liberty {
+      artifact "darija-translator.war\ncontexte « / »" as war {
+        component "TranslatorResource\nPOST /api/translate" as res
+        component "HealthResource\nGET /api/health" as health
+        component "Jakarta Security\nBasic + TranslatorIdentityStore" as sec
+        component "TranslationService\n+ TranslationCache" as svc
+        component "LlmClient\n(GeminiClient | MockLlmClient)" as llm
+      }
+    }
+  }
+  note bottom of liberty
+    features : restfulWS-3.1, appSecurity-5.0, cdi-4.0,
+    jsonb-3.0, jsonp-2.1, servlet-6.0
+    httpEndpoint host="*" : HTTP 9080 (HTTPS 9443 déclaré)
+    env : LLM_PROVIDER, GEMINI_API_KEY, GEMINI_MODEL,
+    TRANSLATOR_USER, TRANSLATOR_PASSWORD_HASH, CORS_ALLOWED_ORIGINS
+  end note
+
+  node "Google Chrome" <<execution environment>> as chrome {
+    artifact "Extension Manifest V3" as ext {
+      component "background.js\n(service worker, menu contextuel)" as sw
+      component "sidepanel.html/js\n(chrome.sidePanel, speechSynthesis,\nwebkitSpeechRecognition)" as panel
+      component "options.html\n(URL, identifiants)" as opts
+    }
+  }
+
+  node "PHP 8.4\nphp -S localhost:8000" <<execution environment>> as php {
+    artifact "index.php + TranslatorClient.php" as phpapp
+  }
+
+  node "Python 3" <<execution environment>> as py {
+    artifact "client.py (CLI)" as pyapp
+  }
+}
+
+node "iPhone" <<device>> as iphone {
+  node "Expo Go (SDK 58)" <<execution environment>> as expo {
+    artifact "App React Native\n(TranslateScreen, SettingsScreen,\nexpo-speech)" as rn
+  }
+}
+
+cloud "Google Cloud" as google {
+  node "API Gemini\ngenerativelanguage.googleapis.com" <<external system>> as gemini
+}
+
+sw ..> panel : runtime.sendMessage /\nstorage.session
+panel --> res : localhost:9080\n(CORS chrome-extension://*)
+phpapp --> res : localhost:9080
+pyapp --> res : localhost:9080
+rn --> res : http://<IP du PC>:9080\n(Wi-Fi / Tailscale)
+llm --> gemini : HTTPS 443\nPOST /v1beta/models/{model}:generateContent\nen-tête x-goog-api-key
+
+note as NClients
+  <b>Tous les clients → service REST</b>
+  HTTP/JSON : POST /api/translate
+  {"text", "sourceLanguage"} → {"translation", "model", "durationMs", "cached"}
+  En-tête Authorization: Basic (rôle translator)
+  Port 9080 (HTTPS obligatoire en production)
+end note
+NClients .. res
+
+note right of gemini
+  Non appelée quand LLM_PROVIDER=mock
+  (MockLlmClient, aucun réseau)
+end note
+@enduml

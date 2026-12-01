@@ -1,0 +1,265 @@
+@startuml classes
+!pragma layout smetana
+title Darija Translator — diagramme de classes du backend (ma.darija.translator)
+
+skinparam classAttributeIconSize 0
+skinparam packageStyle rectangle
+skinparam shadowing false
+skinparam defaultFontSize 12
+skinparam class {
+  BackgroundColor #FDFDFD
+  BorderColor #555555
+}
+hide empty members
+
+package "jakarta (API du conteneur)" as jakarta #F2F2F2 {
+  interface IdentityStore <<Jakarta Security>>
+  interface "ExceptionMapper<Throwable>" as ExceptionMapper <<Jakarta REST>>
+  class Application <<Jakarta REST>>
+  class RuntimeException <<java.lang>>
+}
+
+package rest #EAF2FB {
+  class TranslatorApplication <<@ApplicationPath("/api")>>
+
+  class TranslatorResource <<@Path("/translate")>> {
+    <<@RolesAllowed("translator")>>
+    ~translationService : TranslationService
+    +translate(request : TranslationRequest) : TranslationResponse
+  }
+  note right of TranslatorResource
+    POST /api/translate
+    Consumes / Produces application/json
+  end note
+
+  class HealthResource <<@Path("/health")>> {
+    <<@PermitAll>>
+    ~llmClient : LlmClient
+    +health() : Map<String, Object>
+  }
+
+  class ErrorPageServlet <<@WebServlet("/errors/*")>> {
+    #service(req, res) : void
+  }
+}
+
+package "rest.dto" as dto #EAF2FB {
+  class TranslationRequest <<record>> {
+    +text : String
+    +sourceLanguage : String
+  }
+  class TranslationResponse <<record>> {
+    +translation : String
+    +model : String
+    +durationMs : long
+    +cached : boolean
+  }
+  class ErrorResponse <<record>> {
+    +status : int
+    +error : String
+    +message : String
+  }
+}
+
+package service #EEF7EA {
+  class TranslationService <<@ApplicationScoped>> {
+    +{static} DEFAULT_MAX_LENGTH : int = 2000
+    ~{static} SYSTEM_INSTRUCTION : String
+    -llmClient : LlmClient
+    -maxLength : int
+    -cache : TranslationCache
+    +translate(text : String, sourceLanguage : String) : TranslationResult
+    ~validate(text : String, sourceLanguage : String) : void
+    ~{static} buildUserPrompt(text : String, sourceLanguage : String) : String
+  }
+
+  class TranslationCache <<@ApplicationScoped>> {
+    -maxEntries : int
+    -entries : LinkedHashMap<String, String>  (LRU)
+    ~{static} key(provider, model, sourceLanguage, text) : String
+    +get(key : String) : Optional<String>
+    +put(key : String, translation : String) : void
+    +size() : int
+  }
+
+  class TranslationResult <<record>> {
+    +translation : String
+    +model : String
+    +durationMs : long
+    +cached : boolean
+  }
+}
+
+package llm #FFF5E6 {
+  interface LlmClient {
+    +generate(systemInstruction : String, userPrompt : String) : String
+    +providerName() : String
+    +modelName() : String
+    +isConfigured() : boolean
+  }
+
+  class LlmClientProducer <<@ApplicationScoped>> {
+    ~llmClient(config, gemini : Instance<GeminiClient>, mock : Instance<MockLlmClient>) : LlmClient
+    ~{static} select(provider : String, gemini, mock) : LlmClient
+  }
+  note bottom of LlmClientProducer
+    @Produces @ApplicationScoped
+    LLM_PROVIDER = gemini (défaut) | mock
+  end note
+
+  class GeminiClient <<@Typed(GeminiClient)>> {
+    ~{static} MAX_RETRIES : int = 1
+    -config : TranslatorConfig
+    -transport : Transport
+    -retryDelay : Duration
+    +generate(systemInstruction, userPrompt) : String
+    ~{static} isTransient(status : int) : boolean
+    ~{static} buildRequestBody(systemInstruction, userPrompt) : String
+    ~{static} checkStatus(status : int, body : String) : void
+    ~{static} extractText(body : String) : String
+  }
+
+  interface "GeminiClient.Transport" as Transport <<@FunctionalInterface>> {
+    +send(request : HttpRequest) : RawResponse
+  }
+  class "GeminiClient.RawResponse" as RawResponse <<record>> {
+    +status : int
+    +body : String
+  }
+
+  class MockLlmClient <<@Typed(MockLlmClient)>> {
+    ~{static} MOCK_PREFIX : String
+    ~{static} FSI : String
+    ~{static} PDI : String
+    ~{static} PHRASES : Map<String, String>
+    -delay : Duration
+    +generate(systemInstruction, userPrompt) : String
+    ~{static} extractSourceText(userPrompt) : String
+    ~{static} normalize(text) : String
+  }
+}
+
+package security #FBEAEA {
+  class SecurityConfig <<@ApplicationScoped>> {
+    +{static} REALM : String = "darija-translator"
+  }
+  note top of SecurityConfig
+    @BasicAuthenticationMechanismDefinition(realmName = REALM)
+    @DeclareRoles("translator")
+  end note
+
+  class TranslatorIdentityStore <<@ApplicationScoped>> {
+    -{static} DUMMY_HASH : String
+    -users : UserRepository
+    +validate(credential : UsernamePasswordCredential) : CredentialValidationResult
+  }
+
+  class UserRepository <<@ApplicationScoped>> {
+    +{static} TRANSLATOR_ROLE : String = "translator"
+    -users : Map<String, User>
+    +find(name : String) : Optional<User>
+    +size() : int
+  }
+  class "UserRepository.User" as User <<record>> {
+    +name : String
+    +passwordHash : String
+    +roles : Set<String>
+  }
+
+  class PasswordHasher <<final, PBKDF2>> {
+    +{static} hash(password : char[]) : String
+    +{static} verify(password : char[], storedHash : String) : boolean
+    +{static} main(args : String[]) : void
+  }
+
+  class CorsFilter <<@WebFilter("/*")>> {
+    ~config : TranslatorConfig
+    -policy : CorsPolicy
+    #doFilter(req, res, chain) : void
+  }
+  class CorsPolicy {
+    +CorsPolicy(allowedOrigins : String)
+    +isAllowed(origin : String) : boolean
+  }
+}
+
+package config #F3EEFA {
+  note "Injectée (CDI) dans TranslationService, TranslationCache,\nLlmClientProducer, GeminiClient, MockLlmClient,\nUserRepository et CorsFilter" as NConf
+  class TranslatorConfig <<@ApplicationScoped>> {
+    -env : Map<String, String>
+    -defaults : Properties  (translator.properties)
+    +geminiApiKey() : String
+    +geminiModel() : String
+    +geminiBaseUrl() : String
+    +geminiTimeout() : Duration
+    +geminiRetryDelay() : Duration
+    +llmProvider() : String
+    +mockDelay() : Duration
+    +maxTextLength() : int
+    +cacheMaxEntries() : int
+    +translatorUser() : String
+    +translatorPasswordHash() : String
+    +usersFile() : String
+    +corsAllowedOrigins() : String
+  }
+}
+
+package error #FFFBE6 {
+  class TranslatorExceptionMapper <<@Provider>> {
+    +toResponse(e : Throwable) : Response
+    ~toErrorResponse(e : Throwable) : ErrorResponse
+  }
+  note bottom of TranslatorExceptionMapper
+    InvalidInputException → 400
+    LlmQuotaExceededException → 429
+    LlmException → 502
+    LlmNotConfiguredException → 503
+    autre → 500
+  end note
+
+  class InvalidInputException
+  class LlmException
+  class LlmQuotaExceededException
+  class LlmNotConfiguredException
+}
+
+' ---- Héritage / réalisation ----
+TranslatorApplication --|> Application
+TranslatorIdentityStore ..|> IdentityStore
+TranslatorExceptionMapper ..|> ExceptionMapper
+GeminiClient ..|> LlmClient
+MockLlmClient ..|> LlmClient
+InvalidInputException --|> RuntimeException
+LlmException --|> RuntimeException
+LlmNotConfiguredException --|> RuntimeException
+LlmQuotaExceededException --|> LlmException
+
+' ---- Injections CDI et associations ----
+TranslatorResource --> TranslationService : <<inject>>
+TranslatorResource ..> TranslationRequest : reçoit
+TranslatorResource ..> TranslationResponse : renvoie
+HealthResource --> LlmClient : <<inject>>
+
+TranslationService --> LlmClient : <<inject>>
+TranslationService --> TranslationCache : <<inject>>
+TranslationService ..> TranslationResult : crée
+TranslationService ..> InvalidInputException : <<throws>>
+TranslationService ..> LlmException : <<throws>>
+
+LlmClientProducer ..> LlmClient : <<produces>>
+LlmClientProducer ..> GeminiClient : Instance<>
+LlmClientProducer ..> MockLlmClient : Instance<>
+GeminiClient *-- Transport
+Transport ..> RawResponse
+GeminiClient ..> LlmQuotaExceededException : <<throws>>
+GeminiClient ..> LlmNotConfiguredException : <<throws>>
+
+SecurityConfig ..> TranslatorIdentityStore : mécanisme Basic\nvalide via
+TranslatorIdentityStore --> UserRepository : <<inject>>
+TranslatorIdentityStore ..> PasswordHasher : verify()
+UserRepository "1" *-- "*" User
+CorsFilter *-- CorsPolicy
+
+TranslatorExceptionMapper ..> ErrorResponse : crée
+NConf .. TranslatorConfig
+@enduml

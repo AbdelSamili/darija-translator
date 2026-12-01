@@ -684,3 +684,50 @@ arabe n'est installée, un message l'indique :
 - Extension : `lib/speech.js` (choix de la voix, langue de dictée, nettoyage du texte) vérifié avec Node ; la lecture
   et la dictée elles-mêmes se testent dans Chrome (son et micro réels).
 - Mobile : `__tests__/speech.test.js` (Jest, `expo-speech` simulé) ; écoute réelle sur l'iPhone via Expo Go.
+
+## Diagrammes UML
+
+Sources PlantUML dans `docs/uml/*.puml`, rendus PNG à côté. Ils reprennent les noms réels des classes, méthodes et
+fichiers du dépôt.
+
+### Cas d'utilisation
+
+Traduire un texte (inclut l'authentification Basic et fait appel à Gemini), traduire une sélection et dicter
+(extension Chrome), écouter la traduction (extension et mobile), configurer l'URL et les identifiants.
+
+![Diagramme de cas d'utilisation](docs/uml/cas-utilisation.png)
+
+### Classes du backend
+
+Paquetages `rest`, `rest.dto`, `service`, `llm`, `security`, `config` et `error` : injections CDI, choix du
+fournisseur par `LlmClientProducer` (`GeminiClient` ou `MockLlmClient`), cache LRU, `TranslatorIdentityStore` et
+mécanisme Basic, hiérarchie des exceptions et leur traduction en codes HTTP.
+
+![Diagramme de classes](docs/uml/classes.png)
+
+### Déploiement
+
+Open Liberty (port 9080) sur le PC, ses clients (extension Chrome, PHP sur le port 8000, Python, iPhone avec Expo Go)
+en HTTP/JSON avec `Authorization: Basic`, et l'API Gemini externe en HTTPS.
+
+![Diagramme de déploiement](docs/uml/deploiement.png)
+
+### Séquence : traduire une sélection depuis l'extension
+
+Sélection, clic droit, ouverture du panneau latéral, appel authentifié, vérification de l'identité, cache,
+appel à Gemini (une seule nouvelle tentative sur 503), affichage puis lecture à voix haute.
+
+![Diagramme de séquence](docs/uml/sequence.png)
+
+### Régénérer les images (cmd)
+
+Prérequis : Java et [`plantuml.jar`](https://github.com/plantuml/plantuml/releases/latest) (ici placé dans
+`%USERPROFILE%\tools\plantuml\`, hors du dépôt). Graphviz n'est pas nécessaire : les fichiers utilisent le moteur
+de mise en page intégré Smetana (`!pragma layout smetana`).
+
+```cmd
+cd docs\uml
+java -DPLANTUML_LIMIT_SIZE=8192 -jar "%USERPROFILE%\tools\plantuml\plantuml.jar" -tpng -charset UTF-8 *.puml
+```
+
+`PLANTUML_LIMIT_SIZE` évite que le diagramme de classes, plus large que 4096 px, soit tronqué.

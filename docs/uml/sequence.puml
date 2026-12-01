@@ -1,0 +1,79 @@
+@startuml sequence
+title Darija Translator — traduire une sélection depuis l'extension Chrome
+
+skinparam shadowing false
+skinparam defaultFontSize 12
+skinparam sequenceMessageAlign left
+autonumber
+
+actor Utilisateur as user
+participant "Page web\n(onglet Chrome)" as page
+participant "Service worker\nbackground.js" as sw
+participant "Panneau latéral\nsidepanel.js + lib/api.js" as panel
+box "Open Liberty — darija-translator.war" #F4F8FD
+  participant "Mécanisme Basic\n(Jakarta Security)" as basic
+  participant TranslatorIdentityStore as store
+  participant UserRepository as users
+  participant TranslatorResource as res
+  participant TranslationService as svc
+  participant TranslationCache as cache
+  participant "LlmClient\n(GeminiClient)" as llm
+end box
+participant "API Gemini" as gemini
+participant "speechSynthesis\n(Web Speech API)" as tts
+
+user -> page : sélectionne un texte
+user -> page : clic droit → « Traduire en darija »
+page -> sw : contextMenus.onClicked(info.selectionText, tab)
+sw -> panel ** : chrome.sidePanel.open({windowId})
+sw -> sw : storage.session.set({pendingSelection})
+sw -> panel : runtime.sendMessage({type: "translate-selection", text})
+note right of sw : si le panneau n'est pas encore ouvert,\nil lit pendingSelection au chargement
+panel -> panel : handleSelection() : copie le texte\ndans la zone source, runTranslation()
+
+panel -> basic : POST /api/translate\nAuthorization: Basic base64(user:mdp)\n{"text": "...", "sourceLanguage": "en"}
+basic -> store : validate(UsernamePasswordCredential)
+store -> users : find(caller)
+users --> store : Optional<User>
+store -> store : PasswordHasher.verify(mdp, hash PBKDF2)
+
+alt identifiants invalides
+  store --> basic : INVALID_RESULT
+  basic --> panel : 401 Unauthorized (ErrorResponse JSON)
+  panel -> user : « Identifiants incorrects » → options
+else valide mais sans rôle « translator »
+  basic --> panel : 403 Forbidden
+else utilisateur authentifié, rôle « translator »
+  store --> basic : CredentialValidationResult(nom, rôles)
+  basic -> res : translate(TranslationRequest)
+  res -> svc : translate(text, sourceLanguage)
+  svc -> svc : validate() (texte non vide, ≤ 2000, code langue)
+  svc -> cache : get(key(provider, modèle, langue, texte))
+
+  alt traduction déjà en cache
+    cache --> svc : Optional[traduction]
+    svc --> res : TranslationResult(cached = true)
+  else absente du cache
+    cache --> svc : Optional.empty()
+    svc -> llm : generate(SYSTEM_INSTRUCTION, prompt <texte>…</texte>)
+    llm -> gemini : HTTPS POST models/{model}:generateContent\nx-goog-api-key
+    opt HTTP 503 (surcharge passagère)
+      llm -> llm : attente GEMINI_RETRY_DELAY_MS
+      llm -> gemini : une seule nouvelle tentative
+    end
+    gemini --> llm : 200 candidates[0].content.parts[].text
+    note right of llm : 429 → LlmQuotaExceededException (HTTP 429)\nautre erreur → LlmException (HTTP 502)
+    llm --> svc : traduction en darija
+    svc -> cache : put(key, traduction)
+    svc --> res : TranslationResult(cached = false)
+  end
+
+  res --> basic : TranslationResponse
+  basic --> panel : 200 OK\n{"translation", "model", "durationMs", "cached"}
+  panel -> user : affiche la traduction (dir="rtl", lang="ar")
+
+  user -> panel : clic « Écouter »
+  panel -> tts : speak(SpeechSynthesisUtterance, voix arabe)
+  tts -> user : lecture à voix haute
+end
+@enduml

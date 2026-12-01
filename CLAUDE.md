@@ -40,7 +40,7 @@ docs/uml/           diagrammes UML (PlantUML)
 5. Application mobile React Native (Expo SDK 58, Expo Go) — fait
 6. Extensions : text-to-speech (extension + mobile), traduction vocale (extension), isolation bidi du mock — fait
    (LLM local abandonné : le LLM du projet reste Gemini, pas d'OllamaClient)
-7. Diagrammes UML + README final
+7. Diagrammes UML (PlantUML → PNG dans docs/uml) + README final — fait
 
 ## Conventions
 - **Commits** : aucune mention de Claude, **pas** de ligne `Co-Authored-By`, **pas** de ligne
