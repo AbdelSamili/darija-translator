@@ -18,7 +18,7 @@ node "PC de développement (Windows 11)" <<device>> as pc {
         component "HealthResource\nGET /api/health" as health
         component "Jakarta Security\nBasic + TranslatorIdentityStore" as sec
         component "TranslationService\n+ TranslationCache" as svc
-        component "LlmClient\n(GeminiClient | MockLlmClient)" as llm
+        component "LlmClient\n(GroqClient | GeminiClient | MockLlmClient)" as llm
       }
     }
   }
@@ -26,7 +26,8 @@ node "PC de développement (Windows 11)" <<device>> as pc {
     features : restfulWS-3.1, appSecurity-5.0, cdi-4.0,
     jsonb-3.0, jsonp-2.1, servlet-6.0
     httpEndpoint host="*" : HTTP 9080 (HTTPS 9443 déclaré)
-    env : LLM_PROVIDER, GEMINI_API_KEY, GEMINI_MODEL,
+    env : LLM_PROVIDER (groq par défaut), GROQ_API_KEY, GROQ_MODEL,
+    GEMINI_API_KEY, GEMINI_MODEL (option),
     TRANSLATOR_USER, TRANSLATOR_PASSWORD_HASH, CORS_ALLOWED_ORIGINS
   end note
 
@@ -53,7 +54,11 @@ node "iPhone" <<device>> as iphone {
   }
 }
 
-cloud "Google Cloud" as google {
+cloud "Groq Cloud" as groqcloud {
+  node "API Groq (compatible OpenAI)\napi.groq.com\nmodèle openai/gpt-oss-120b" <<external system>> as groq
+}
+
+cloud "Google Cloud (option)" as google {
   node "API Gemini\ngenerativelanguage.googleapis.com" <<external system>> as gemini
 }
 
@@ -62,7 +67,8 @@ panel --> res : localhost:9080\n(CORS chrome-extension://*)
 phpapp --> res : localhost:9080
 pyapp --> res : localhost:9080
 rn --> res : http://<IP du PC>:9080\n(Wi-Fi / Tailscale)
-llm --> gemini : HTTPS 443\nPOST /v1beta/models/{model}:generateContent\nen-tête x-goog-api-key
+llm --> groq : HTTPS 443 (défaut)\nPOST /openai/v1/chat/completions\nAuthorization: Bearer GROQ_API_KEY
+llm ..> gemini : HTTPS 443 (LLM_PROVIDER=gemini)\nPOST /v1beta/models/{model}:generateContent\nen-tête x-goog-api-key
 
 note as NClients
   <b>Tous les clients → service REST</b>
@@ -73,8 +79,8 @@ note as NClients
 end note
 NClients .. res
 
-note right of gemini
-  Non appelée quand LLM_PROVIDER=mock
-  (MockLlmClient, aucun réseau)
+note right of groq
+  Non appelée quand LLM_PROVIDER=gemini ou mock
+  (MockLlmClient : aucun réseau)
 end note
 @enduml

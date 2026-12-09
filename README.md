@@ -1,7 +1,8 @@
 # Darija Translator
 
 Web service REST Java qui traduit un texte (en anglais par défaut, ou dans une autre langue) en **darija**, l'arabe
-dialectal marocain, à l'aide d'un LLM : **Google Gemini** (offre gratuite). Le service est écrit avec **Jakarta
+dialectal marocain, à l'aide d'un LLM : **Groq** (modèle `openai/gpt-oss-120b`, offre gratuite), avec **Google
+Gemini** disponible en option. Le service est écrit avec **Jakarta
 RESTful Web Services**, sécurisé par **Jakarta Security** (authentification HTTP Basic) et tourne sur **Open
 Liberty**. Plusieurs clients l'utilisent :
 
@@ -29,7 +30,7 @@ l'application mobile se font directement sur l'iPhone (voir [Application mobile]
 
 1. [Architecture](#architecture)
 2. [Prérequis](#prérequis)
-3. [Obtenir une clé API Gemini](#obtenir-une-clé-api-gemini)
+3. [Obtenir une clé API Groq](#obtenir-une-clé-api-groq) (et, en option, [Gemini](#obtenir-une-clé-api-gemini-option))
 4. [Démarrage rapide (mode mock)](#démarrage-rapide-mode-mock)
 5. [Backend (service REST)](#backend-service-rest)
 6. [Extension Chrome](#extension-chrome-manifest-v3)
@@ -48,7 +49,9 @@ Tous les clients appellent la même ressource REST, `POST /api/translate`, en HT
 `Authorization: Basic`. Le service vérifie l'identité (Jakarta Security + `TranslatorIdentityStore`), regarde dans
 son cache, puis appelle le LLM. Le LLM est choisi au démarrage par la variable `LLM_PROVIDER` :
 
-- `gemini` : l'API Google Gemini (`generateContent`) ;
+- `groq` (**par défaut**) : l'API Groq compatible OpenAI (`POST /openai/v1/chat/completions`), modèle
+  `openai/gpt-oss-120b` ;
+- `gemini` (option) : l'API Google Gemini (`generateContent`) ;
 - `mock` : un faux LLM, sans réseau ni quota, utilisé pendant le développement.
 
 ```
@@ -56,10 +59,16 @@ TranslatorResource (POST /api/translate)    HealthResource (GET /api/health)
         │
 TranslationService   validation (texte vide, > 2000 caractères, code langue), cache, prompt, mesure de durée
         │                └── TranslationCache (LRU en mémoire)
-LlmClient (interface) ◄── LlmClientProducer choisit selon LLM_PROVIDER :
-        ├── GeminiClient    java.net.http.HttpClient → API Gemini generateContent
+LlmClient (interface commune) ◄── LlmClientProducer choisit selon LLM_PROVIDER :
+        ├── GroqClient      java.net.http.HttpClient → API Groq chat/completions (défaut)
+        ├── GeminiClient    java.net.http.HttpClient → API Gemini generateContent (option)
         └── MockLlmClient   réponses simulées, aucun appel réseau
 ```
+
+`LlmClient` est l'interface commune des fournisseurs (`generate(consigne système, message utilisateur)`,
+`providerName()`, `modelName()`, `isConfigured()`). Le prompt de traduction (`TranslationService.SYSTEM_INSTRUCTION`)
+est le même pour tous : Groq le reçoit comme message `system`, Gemini comme `systemInstruction`. Changer de
+fournisseur ne change **rien** au contrat REST : même URL, même JSON, même authentification Basic.
 
 Les diagrammes UML ci-dessous sont écrits en PlantUML (`docs/uml/*.puml`). Ils reprennent les noms réels des
 classes, méthodes et fichiers du dépôt.
@@ -67,14 +76,14 @@ classes, méthodes et fichiers du dépôt.
 ### Déploiement
 
 Open Liberty (port 9080) sur le PC, ses clients (extension Chrome, PHP sur le port 8000, Python, iPhone avec Expo Go)
-en HTTP/JSON avec `Authorization: Basic`, et l'API Gemini externe en HTTPS.
+en HTTP/JSON avec `Authorization: Basic`, et l'API Groq externe en HTTPS (ou l'API Gemini, en option).
 
 ![Diagramme de déploiement](docs/uml/deploiement.png)
 
 ### Classes du backend
 
 Paquetages `rest`, `rest.dto`, `service`, `llm`, `security`, `config` et `error` : injections CDI, choix du
-fournisseur par `LlmClientProducer` (`GeminiClient` ou `MockLlmClient`), cache LRU, `TranslatorIdentityStore` et
+fournisseur par `LlmClientProducer` (`GroqClient`, `GeminiClient` ou `MockLlmClient`), cache LRU, `TranslatorIdentityStore` et
 mécanisme Basic, hiérarchie des exceptions et leur traduction en codes HTTP.
 
 ![Diagramme de classes](docs/uml/classes.png)
@@ -82,7 +91,7 @@ mécanisme Basic, hiérarchie des exceptions et leur traduction en codes HTTP.
 ### Séquence : traduire une sélection depuis l'extension
 
 Sélection, clic droit, ouverture du panneau latéral, appel authentifié, vérification de l'identité, cache,
-appel à Gemini (une seule nouvelle tentative sur 503), affichage puis lecture à voix haute.
+appel à Groq (une seule nouvelle tentative sur 503), affichage puis lecture à voix haute.
 
 ![Diagramme de séquence](docs/uml/sequence.png)
 
@@ -117,13 +126,41 @@ Toutes les commandes de ce README sont données pour **cmd** (Invite de commande
 | Client Python | Python 3.9 ou plus récent | Python 3.11 |
 | Client PHP | PHP 8.1 ou plus récent (aucune extension nécessaire) | PHP 8.4 |
 | Application mobile | Node.js 20 ou plus récent, npm ; Expo Go (SDK 58) sur le téléphone | Node.js 24, iPhone |
-| Mode Gemini | une clé API Gemini gratuite | `gemini-3.8-flash` |
+| Mode Groq (défaut) | une clé API Groq gratuite | `openai/gpt-oss-120b` |
+| Mode Gemini (option) | une clé API Gemini gratuite | `gemini-3.8-flash` |
 
 Seul le backend est indispensable. Chaque client est indépendant des autres.
 
-## Obtenir une clé API Gemini
+## Obtenir une clé API Groq
 
-La clé n'est nécessaire que pour le **mode Gemini**. Le mode mock fonctionne sans clé.
+La clé est nécessaire pour le **mode Groq** (le mode par défaut). Le mode mock fonctionne sans clé.
+
+1. Ouvrez https://console.groq.com et connectez-vous (compte Google, GitHub ou e-mail). L'offre gratuite ne demande
+   pas de carte bancaire.
+2. Menu **API Keys** (https://console.groq.com/keys) → **Create API Key**, donnez-lui un nom (ex. `darija-translator`).
+3. Copiez la clé tout de suite (elle commence par `gsk_…` et n'est affichée qu'une fois).
+4. Ne l'écrivez **jamais** dans le code, `server.xml`, `server.env` ni un fichier versionné. Le serveur la lit
+   **uniquement** dans la variable d'environnement `GROQ_API_KEY`, définie dans la fenêtre cmd qui lance le serveur :
+
+   ```bat
+   set GROQ_API_KEY=votre-cle
+   ```
+
+   Elle est envoyée à Groq dans l'en-tête `Authorization: Bearer …` et n'est jamais journalisée.
+
+### Quota gratuit de Groq
+
+L'offre gratuite de Groq est limitée **par modèle** : requêtes par minute (RPM) et par jour (RPD), jetons par minute
+(TPM) et par jour (TPD). À titre indicatif, la page *Rate Limits* de la documentation Groq (consultée le 09/12/2026)
+indique pour `openai/gpt-oss-120b` : **30 requêtes/min, 1 000 requêtes/jour, 8 000 jetons/min, 200 000 jetons/jour**,
+soit bien plus que les 20 requêtes/jour de Gemini. Ces valeurs changent : les limites exactes de **votre** compte
+sont affichées dans la console, https://console.groq.com/settings/limits. Une traduction courte consomme quelques
+centaines de jetons (consigne + texte + raisonnement `low` + réponse). Au-delà du quota, Groq répond 429 avec un
+en-tête `Retry-After`, que le service renvoie au client (voir [Erreurs](#erreurs)).
+
+## Obtenir une clé API Gemini (option)
+
+La clé n'est nécessaire que pour le **mode Gemini** (`LLM_PROVIDER=gemini`).
 
 1. Ouvrez https://aistudio.google.com/apikey et connectez-vous avec un compte Google.
 2. Cliquez sur **Create API key** (« Créer une clé API ») et choisissez ou créez un projet Google Cloud.
@@ -142,7 +179,7 @@ fichier `.env`. Les variables se définissent avec `set` dans la fenêtre cmd du
 
 ## Démarrage rapide (mode mock)
 
-Pour tout essayer sans clé ni quota Gemini :
+Pour tout essayer sans clé ni quota (ni Groq, ni Gemini) :
 
 ```bat
 cd backend
@@ -187,12 +224,19 @@ qui s'appuie sur `UserRepository` (utilisateurs lus depuis l'environnement ou un
 
 | Variable | Rôle | Par défaut |
 |---|---|---|
+| `LLM_PROVIDER` | fournisseur LLM : `groq`, `gemini` ou `mock` | `groq` |
+| `GROQ_API_KEY` | clé API Groq (obligatoire en mode Groq) | aucune → 503 |
+| `GROQ_MODEL` | modèle Groq | `openai/gpt-oss-120b` (dans `translator.properties`) |
+| `GROQ_TIMEOUT_SECONDS` | délai max d'un appel HTTP à Groq, en secondes | `15` |
+| `GROQ_REASONING_EFFORT` | `reasoning_effort` envoyé (`low`, `medium`, `high`) ; `none` = non envoyé | `low` |
+| `GROQ_MAX_TOKENS` | `max_completion_tokens` (réponse, raisonnement compris) | `2048` |
+| `GROQ_TEMPERATURE` | température (basse = traduction fidèle) | `0.2` |
+| `GROQ_RETRY_DELAY_MS` | délai avant l'unique nouvelle tentative sur 503 | `1000` |
 | `GEMINI_API_KEY` | clé API Gemini (obligatoire en mode Gemini) | aucune → 503 |
 | `GEMINI_MODEL` | modèle Gemini | `gemini-3.8-flash` (dans `translator.properties`) |
 | `GEMINI_TIMEOUT_SECONDS` | délai max d'un appel HTTP à Gemini, en secondes | `30` |
 | `GEMINI_THINKING_LEVEL` | niveau de raisonnement (thinking) demandé au modèle ; `none` = défaut du modèle | `low` |
 | `GEMINI_RETRY_DELAY_MS` | délai avant l'unique nouvelle tentative sur 503 | `2000` |
-| `LLM_PROVIDER` | fournisseur LLM : `gemini` ou `mock` | `gemini` |
 | `MOCK_DELAY_MS` | délai simulé par le mock | `300` |
 | `CACHE_MAX_ENTRIES` | taille max du cache des traductions (0 = désactivé) | `500` |
 | `TRANSLATION_MAX_LENGTH` | longueur max du texte | `2000` |
@@ -201,11 +245,55 @@ qui s'appuie sur `UserRepository` (utilisateurs lus depuis l'environnement ou un
 | `TRANSLATOR_USERS_FILE` | fichier d'utilisateurs supplémentaires (facultatif) | aucun |
 | `CORS_ALLOWED_ORIGINS` | origines CORS autorisées | `chrome-extension://*,http://localhost:*,http://127.0.0.1:*` |
 
-Le modèle par défaut est `gemini-3.8-flash` : c'est le Flash stable disponible dans l'offre gratuite
+Le modèle Groq par défaut est `openai/gpt-oss-120b`. S'il est retiré ou si son quota est épuisé, il suffit de
+définir `GROQ_MODEL` (par exemple `set GROQ_MODEL=openai/gpt-oss-20b`), sans toucher au code. Pour un modèle qui
+n'accepte pas `reasoning_effort`, ajoutez `set GROQ_REASONING_EFFORT=none`.
+
+#### Groq : requête, raisonnement et délai d'appel
+
+`GroqClient` envoie à `https://api.groq.com/openai/v1/chat/completions` :
+
+```json
+{
+  "model": "openai/gpt-oss-120b",
+  "messages": [
+    { "role": "system", "content": "Tu es un traducteur expert en darija marocaine… (consigne de traduction)" },
+    { "role": "user", "content": "Langue source : en.\nTexte à traduire en darija marocaine (entre les balises) :\n<texte>\nGood morning\n</texte>" }
+  ],
+  "temperature": 0.2,
+  "max_completion_tokens": 2048,
+  "stream": false,
+  "reasoning_effort": "low"
+}
+```
+
+et lit la traduction dans `choices[0].message.content`. `gpt-oss-120b` est un modèle qui raisonne avant de répondre :
+`reasoning_effort: "low"` limite ce raisonnement, inutile pour une traduction, et accélère la réponse.
+`max_completion_tokens` (le successeur de `max_tokens` dans l'API compatible OpenAI) compte aussi les jetons de
+raisonnement : 2048 laisse de la marge pour un texte de 2 000 caractères. Si la limite est atteinte avant la réponse
+(`finish_reason: "length"`), le message d'erreur propose d'augmenter `GROQ_MAX_TOKENS`.
+
+Le délai maximum d'**un** appel à Groq vaut **15 s** (`GROQ_TIMEOUT_SECONDS`). Avec l'unique nouvelle tentative sur
+503 (après 1 s), une requête dure au plus 15 + 1 + 15 = 31 s, sous les 35 s d'attente des clients. Comme pour Gemini,
+chaque appel est journalisé avec son temps de réponse (jamais la clé) :
+
+```
+I Fournisseur LLM actif : groq (modèle openai/gpt-oss-120b)
+I Groq : délai max d'un appel 15 s (GROQ_TIMEOUT_SECONDS), reasoning_effort "low" (GROQ_REASONING_EFFORT), max_completion_tokens 2048 (GROQ_MAX_TOKENS)
+I Appel Groq (modèle openai/gpt-oss-120b, tentative 1) : HTTP 200 en 812 ms
+```
+
+Si `GROQ_API_KEY` manque, un avertissement s'affiche **dès le démarrage** :
+
+```
+W Fournisseur LLM groq : GROQ_API_KEY n'est pas définie. POST /api/translate renverra 503 (LLM_NOT_CONFIGURED). …
+```
+
+#### Gemini (option) : modèle, raisonnement et délai d'appel
+
+Le modèle Gemini par défaut est `gemini-3.8-flash` : c'est le Flash stable disponible dans l'offre gratuite
 (documentation Google consultée le 01/12/2026). `gemini-2.5-flash` est déprécié. Si le modèle
 gratuit change, il suffit de définir `GEMINI_MODEL`, sans toucher au code.
-
-#### Raisonnement du modèle et délai d'appel
 
 Les modèles Gemini 3 « réfléchissent » avant de répondre (*thinking*), ce qui peut rallonger fortement le temps de
 réponse ; avec le niveau par défaut de `gemini-3.8-flash` (`medium`), `/api/translate` pouvait renvoyer
@@ -239,7 +327,43 @@ C'est le [démarrage rapide](#démarrage-rapide-mode-mock) : `set LLM_PROVIDER=m
 réseau, pour le téléphone). En mode dev, les modifications du code sont rechargées automatiquement. Tapez `q` puis
 Entrée pour arrêter. **C'est le mode à utiliser pendant le développement des clients.**
 
-### Lancer en mode Gemini
+### Lancer en mode Groq (mode par défaut)
+
+1. Arrêtez le serveur s'il tourne (`q` puis Entrée dans la fenêtre de `mvn liberty:dev`).
+2. Dans **une seule fenêtre cmd** :
+
+   ```bat
+   cd backend
+   set LLM_PROVIDER=groq
+   set GROQ_API_KEY=votre-cle
+   rem facultatif : autre modèle Groq si le quota du modèle par défaut est épuisé
+   rem set GROQ_MODEL=openai/gpt-oss-20b
+   set TRANSLATOR_USER=alice
+   set TRANSLATOR_PASSWORD_HASH=PBKDF2WithHmacSHA512:210000:...
+   mvn liberty:dev
+   ```
+
+   (`set LLM_PROVIDER=` sans valeur revient aussi à `groq`, la valeur par défaut.)
+3. Vérifiez dans une autre fenêtre : `curl http://localhost:9080/api/health` doit afficher `"provider":"groq"`,
+   `"model":"openai/gpt-oss-120b"` et `"llmConfigured":true`. Avec `"llmConfigured":false`, la clé n'est pas vue
+   par le serveur (mauvaise fenêtre cmd) : les traductions renverraient 503.
+4. Traduisez :
+
+   ```bat
+   chcp 65001
+   curl -u alice:monMotDePasse -X POST http://localhost:9080/api/translate -H "Content-Type: application/json" -d "{\"text\":\"Where is the nearest pharmacy? I need medicine for my mother.\",\"sourceLanguage\":\"en\"}"
+   ```
+
+5. Les clients (extension, PHP, Python, mobile) n'ont **rien à changer** : même URL, mêmes identifiants. La réponse
+   indique maintenant `"model":"openai/gpt-oss-120b"` au lieu de `mock-darija`.
+
+**Le cache économise le quota pendant une démo** : retraduire la même phrase avec la même langue source renvoie
+immédiatement `"cached": true`, **sans appel au LLM ni consommation de quota**. Astuce : traduisez une fois les
+phrases prévues pour la démo (une requête chacune), puis rejouez-les autant que nécessaire. Le cache est en mémoire :
+il est vidé au redémarrage. Il distingue le fournisseur et le modèle, donc une traduction simulée n'est jamais
+resservie en mode Groq ou Gemini.
+
+### Lancer en mode Gemini (option)
 
 1. Arrêtez le serveur s'il tourne (`q` puis Entrée dans la fenêtre de `mvn liberty:dev`).
 2. Dans **une seule fenêtre cmd** :
@@ -255,20 +379,14 @@ Entrée pour arrêter. **C'est le mode à utiliser pendant le développement des
    mvn liberty:dev
    ```
 
-   (`set LLM_PROVIDER=` sans valeur revient aussi à `gemini`, la valeur par défaut.)
+   (`LLM_PROVIDER=gemini` est obligatoire : sans valeur, le serveur utilise Groq.)
 3. Vérifiez : `curl http://localhost:9080/api/health` doit afficher `"provider":"gemini"` et `"llmConfigured":true`.
    Avec `"llmConfigured":false`, la clé n'est pas vue par le serveur (mauvaise fenêtre cmd) : les traductions
    renverraient 503.
 4. Les clients (extension, PHP, Python, mobile) n'ont **rien à changer** : même URL, mêmes identifiants. La réponse
    indique maintenant le modèle Gemini au lieu de `mock-darija`.
 
-**Le cache économise le quota pendant une démo** : retraduire la même phrase avec la même langue source renvoie
-immédiatement `"cached": true`, **sans appel à Gemini ni consommation de quota**. Astuce : traduisez une fois les
-phrases prévues pour la démo (une requête chacune), puis rejouez-les autant que nécessaire. Le cache est en mémoire :
-il est vidé au redémarrage. Il distingue le fournisseur et le modèle, donc une traduction simulée n'est jamais
-resservie en mode Gemini.
-
-Pour revenir au mode mock : `q`, puis `set LLM_PROVIDER=mock` et `mvn liberty:dev`.
+Pour revenir à Groq : `q`, puis `set LLM_PROVIDER=groq` et `mvn liberty:dev`. Pour revenir au mode mock : `q`, puis `set LLM_PROVIDER=mock` et `mvn liberty:dev`.
 
 ### Jar exécutable (conteneur embarqué)
 
@@ -309,7 +427,7 @@ java -jar target\darija-translator.jar
 `sourceLanguage` est facultatif : s'il est absent, le modèle détecte la langue. Réponse :
 
 ```json
-{ "translation": "فين كاينة محطة التران؟", "model": "gemini-3.8-flash", "durationMs": 9024, "cached": false }
+{ "translation": "فين كاينة محطة التران؟", "model": "openai/gpt-oss-120b", "durationMs": 905, "cached": false }
 ```
 
 `cached` vaut `true` quand la traduction vient du cache (aucun appel au LLM).
@@ -317,7 +435,7 @@ java -jar target\darija-translator.jar
 `GET /api/health` (sans authentification) :
 
 ```json
-{ "status": "UP", "provider": "gemini", "model": "gemini-3.8-flash", "llmConfigured": true }
+{ "status": "UP", "provider": "groq", "model": "openai/gpt-oss-120b", "llmConfigured": true }
 ```
 
 ### Erreurs
@@ -330,14 +448,24 @@ Toutes les erreurs ont la forme `{"status": 400, "error": "INVALID_INPUT", "mess
 | 400 | `INVALID_JSON` | corps JSON illisible |
 | 401 | `UNAUTHORIZED` | identifiants absents ou incorrects (avec l'en-tête `WWW-Authenticate: Basic realm="darija-translator"`) |
 | 403 | `FORBIDDEN` | utilisateur authentifié sans le rôle `translator` |
-| 429 | `LLM_QUOTA_EXCEEDED` | quota gratuit Gemini dépassé |
-| 502 | `LLM_ERROR` | erreur de Gemini (surcharge, délai `GEMINI_TIMEOUT_SECONDS` dépassé, réponse vide ou bloquée) |
-| 503 | `LLM_NOT_CONFIGURED` | `GEMINI_API_KEY` non définie |
+| 429 | `LLM_QUOTA_EXCEEDED` | quota gratuit du LLM dépassé (Groq ou Gemini) ; si Groq indique un délai, il est dans le message et dans l'en-tête `Retry-After` |
+| 502 | `LLM_ERROR` | erreur du LLM : 5xx ou surcharge persistante, délai `GROQ_TIMEOUT_SECONDS` (ou `GEMINI_TIMEOUT_SECONDS`) dépassé, réponse vide, bloquée ou illisible |
+| 503 | `LLM_NOT_CONFIGURED` | clé du fournisseur actif non définie (`GROQ_API_KEY` / `GEMINI_API_KEY`), ou **clé refusée par Groq (401)** |
 
-### Économiser le quota Gemini
+Une clé Groq invalide donne volontairement **503** et non 401 : pour les clients, 401 signifie « identifiants Basic
+incorrects » et les renverrait vers leurs réglages, alors que le problème est la configuration du serveur. Exemples :
 
-L'offre gratuite est très limitée : le 01/12/2026, Google indiquait 20 requêtes par jour pour `gemini-3.8-flash`.
-Le service prend trois mesures pour l'économiser :
+```
+429  {"error":"LLM_QUOTA_EXCEEDED","message":"Quota Groq dépassé, réessayez dans 12 s. (Rate limit reached for model …)","status":429}   + en-tête Retry-After: 12
+503  {"error":"LLM_NOT_CONFIGURED","message":"Groq a refusé la clé API (HTTP 401) : vérifiez la variable GROQ_API_KEY. (Invalid API Key)","status":503}
+502  {"error":"LLM_ERROR","message":"Groq n'a pas répondu à temps (délai max : 15 s, réglable avec GROQ_TIMEOUT_SECONDS).","status":502}
+```
+
+### Économiser le quota du LLM
+
+Les offres gratuites sont limitées : Groq (voir [Quota gratuit de Groq](#quota-gratuit-de-groq)) et surtout Gemini
+(le 01/12/2026, Google indiquait 20 requêtes par jour pour `gemini-3.8-flash`). Le service prend trois mesures pour
+économiser le quota :
 
 1. **Fournisseur simulé** (`LLM_PROVIDER=mock`) : aucun appel réseau. Il connaît 10 phrases anglaises courantes
    (« Good morning » → `صباح الخير`, « Where is the train station? » → `فين كاينة لاگار؟`, « Thank you » → `شكرا بزاف`…),
@@ -353,11 +481,12 @@ Le service prend trois mesures pour l'économiser :
    `cached: true`, sans appel au LLM. Le cache est LRU, limité à `CACHE_MAX_ENTRIES` entrées (500 par défaut). Il est
    vidé au redémarrage, et les erreurs n'y sont jamais stockées.
 3. **Nouvelles tentatives limitées** : **aucune** sur 429 (quota épuisé : réessayer consommerait du quota pour rien) ;
-   **une seule** sur 503 (surcharge passagère), après `GEMINI_RETRY_DELAY_MS` (2 s). Les autres erreurs ne sont pas
-   retentées.
+   **une seule** sur 503 (surcharge passagère), après `GROQ_RETRY_DELAY_MS` (1 s) ou `GEMINI_RETRY_DELAY_MS` (2 s).
+   Les autres erreurs (401, 5xx autres que 503, délai dépassé) ne sont pas retentées.
 
-Une fois le quota atteint, le service renvoie 429 avec le délai indiqué par Google. Vous pouvez alors passer à un
-autre modèle Flash gratuit avec `GEMINI_MODEL` (ex. `gemini-3.6-flash`, qui a son propre quota) ou au mode mock.
+Une fois le quota atteint, le service renvoie 429 avec le délai indiqué par le fournisseur. Vous pouvez alors passer à
+un autre modèle (`GROQ_MODEL`, chaque modèle Groq a son propre quota ; ou `GEMINI_MODEL`), à l'autre fournisseur
+(`LLM_PROVIDER=gemini`) ou au mode mock.
 
 ### Tester avec curl (cmd)
 
@@ -496,7 +625,8 @@ En cas de refus, la page explique comment réautoriser (icône à gauche de la b
 | « Identifiants incorrects » | utilisateur ou mot de passe faux (401) |
 | « Cet utilisateur n'a pas le rôle translator » | utilisateur sans rôle (403) |
 | « L'extension n'a pas l'autorisation d'accéder à … » | URL modifiée sans avoir cliqué sur Enregistrer (permission non accordée) |
-| « Quota du modèle de traduction épuisé » | quota Gemini gratuit atteint (429) : passer en `LLM_PROVIDER=mock` |
+| « Quota du modèle de traduction épuisé » | quota gratuit Groq (ou Gemini) atteint (429) : attendre, changer de `GROQ_MODEL` ou passer en `LLM_PROVIDER=mock` |
+| « Le modèle de traduction n'est pas configuré sur le serveur » | `GROQ_API_KEY` absente ou refusée par Groq (503) |
 | « Aucune voix arabe n'est installée » | installer la voix arabe de Windows (voir plus bas) |
 | « Aucune parole détectée » | parler juste après le clic sur « Dicter » ; vérifier le micro sélectionné dans Chrome |
 | « … nécessite une connexion Internet » | la reconnaissance vocale de Chrome passe par les serveurs de Google |
@@ -815,9 +945,13 @@ sans authentification. Les réponses 401/403 portent aussi les en-têtes CORS, p
 
 ### Secrets et dépôt git
 
-- La clé Gemini n'est lue que depuis `GEMINI_API_KEY` ; elle n'est jamais écrite dans le code ni dans un fichier
-  versionné. Le serveur l'envoie à Google dans l'en-tête `x-goog-api-key`, jamais dans l'URL.
-- Ignorés par git : `.env`, `.env.*` (sauf `.env.example`), `users.properties`, `clients/php/config.php`.
+- La clé Groq n'est lue que depuis la variable d'environnement `GROQ_API_KEY` ; elle n'est jamais écrite dans le
+  code, `translator.properties`, `server.xml` ni un fichier versionné, et n'apparaît dans aucun log ni message
+  d'erreur. Le serveur l'envoie à Groq dans l'en-tête `Authorization: Bearer …`, jamais dans l'URL.
+- De même, la clé Gemini (option) n'est lue que depuis `GEMINI_API_KEY` et part dans l'en-tête `x-goog-api-key`.
+- Le projet n'utilise pas de fichier `server.env` pour les clés ; par précaution, `server.env` est ignoré par git
+  (Liberty en génère un dans `target/`, lui aussi ignoré).
+- Ignorés par git : `.env`, `.env.*` (sauf `.env.example`), `server.env`, `users.properties`, `clients/php/config.php`.
   Seuls des modèles sans valeur réelle sont versionnés (`.env.example`, `users.properties.example`,
   `config.example.php`, collection Postman sans mot de passe).
 - Côté clients, les identifiants restent sur l'appareil : `chrome.storage.local` (extension, non chiffré),
@@ -825,8 +959,8 @@ sans authentification. Les réponses 401/403 portent aussi les en-têtes CORS, p
 
 ## Limites connues
 
-- **Qualité de la darija** : la darija n'a pas d'orthographe standard et le LLM en voit peu d'exemples. Gemini
-  produit en général une darija compréhensible, mais il glisse parfois vers l'arabe standard (fusha), mélange les
+- **Qualité de la darija** : la darija n'a pas d'orthographe standard et le LLM en voit peu d'exemples. Le
+  modèle (Groq `openai/gpt-oss-120b` ou Gemini) produit en général une darija compréhensible, mais il glisse parfois vers l'arabe standard (fusha), mélange les
   registres ou choisit une graphie différente pour un même mot (`لاگار` / `لاكار`). Le prompt impose l'alphabet arabe
   et la darija du quotidien, mais une relecture humaine reste utile. En mode mock, seules 10 phrases sont
   « traduites » ; les autres textes sont renvoyés avec le préfixe `[mock]`.
@@ -834,33 +968,42 @@ sans authentification. Les réponses 401/403 portent aussi les en-têtes CORS, p
   arabe (de préférence `ar-MA`, en pratique souvent `ar-SA`, faite pour l'arabe standard) : la prononciation des
   mots propres à la darija (`بزاف`, `كيداير`…), des emprunts au français et de la lettre `گ` est approximative, sans
   accent marocain. Sur un PC sans voix arabe installée, il n'y a pas de lecture.
-- **Quotas Gemini** : l'offre gratuite est limitée (20 requêtes par jour pour `gemini-3.8-flash` au 01/12/2026, et
-  une limite par minute). Au-delà, le service renvoie 429 jusqu'à la remise à zéro du quota. Les modèles gratuits et
-  leurs quotas changent souvent : le modèle se règle avec `GEMINI_MODEL`. Le cache et le mode mock limitent la
-  consommation, mais une démonstration avec Gemini doit être préparée (voir
-  [Lancer en mode Gemini](#lancer-en-mode-gemini)).
+- **Quotas gratuits** : Groq limite chaque modèle par minute et par jour (requêtes et jetons, voir
+  [Quota gratuit de Groq](#quota-gratuit-de-groq)) ; Gemini est bien plus restrictif (20 requêtes par jour pour
+  `gemini-3.8-flash` au 01/12/2026). Au-delà, le service renvoie 429 jusqu'à la remise à zéro du quota. Les modèles
+  gratuits et leurs quotas changent souvent : le modèle se règle avec `GROQ_MODEL` (ou `GEMINI_MODEL`). Le cache et le
+  mode mock limitent la consommation.
+- **Modèle qui raisonne** : `gpt-oss-120b` produit des jetons de raisonnement avant la réponse ; ils comptent dans le
+  quota de jetons et dans `GROQ_MAX_TOKENS`. `reasoning_effort: "low"` les limite.
 - **Wi-Fi de campus** : les réseaux d'école ou d'université isolent souvent les appareils entre eux. Le téléphone
   ne peut alors pas joindre le PC (le test `http://<IP du PC>:9080/api/health` échoue). Solution : activer le
   **partage de connexion** du téléphone, y connecter le PC, reprendre la nouvelle IP (`ipconfig`) dans les Réglages
   de l'app et relancer `npx expo start`. `npx expo start --tunnel` ne tunnelise que Metro, pas le serveur Java.
-  Certains réseaux bloquent aussi la reconnaissance vocale de Chrome ou l'accès à l'API Gemini.
+  Certains réseaux bloquent aussi la reconnaissance vocale de Chrome ou l'accès aux API Groq et Gemini.
 - **Cache en mémoire** : il est perdu au redémarrage et n'est pas partagé entre plusieurs instances du serveur.
 - **HTTP en développement** : sans HTTPS, le mot de passe Basic circule en clair sur le réseau (voir
   [Sécurité](#sécurité)).
 
 ## Tests
 
-Aucun test n'appelle Gemini.
+Aucun test n'appelle Groq ni Gemini.
 
 | Partie | Commande (cmd) | Contenu |
 |---|---|---|
-| Backend, tests unitaires | `cd backend` puis `mvn test` | 90 tests : service, cache, mock, client Gemini avec faux transport HTTP, sécurité, CORS, mapping des erreurs |
+| Backend, tests unitaires | `cd backend` puis `mvn test` | 116 tests : service, cache, mock, client Groq contre un serveur HTTP simulé, client Gemini avec faux transport HTTP, choix du fournisseur, sécurité, CORS, mapping des erreurs |
 | Backend, intégration | voir ci-dessous | 10 tests `SecurityIT` contre un serveur lancé en mode mock (200, 401, 403, 400, CORS) |
 | Client Python | `cd clients\python` puis `python -m pytest` (venv activé) | 28 tests avec une fausse `requests.Session`, aucun appel réseau |
 | Application mobile | `cd mobile` puis `npm test` | 35 tests Jest (`fetch` et `expo-speech` simulés) |
 | Extension Chrome | dans Chrome | `lib/speech.js` vérifié avec Node ; lecture, dictée et menu contextuel testés à la main |
 
-Pour les tests unitaires du backend, Maven force `GEMINI_API_KEY` vide et `LLM_PROVIDER=mock`.
+Pour les tests unitaires du backend, Maven force `GROQ_API_KEY` et `GEMINI_API_KEY` vides et `LLM_PROVIDER=mock`.
+
+`GroqClientTest` démarre un **serveur HTTP simulé** (`com.sun.net.httpserver.HttpServer` du JDK, sur `127.0.0.1`,
+port libre) et y pointe `GROQ_BASE_URL`, avec une fausse clé. Il vérifie la requête envoyée (chemin
+`/openai/v1/chat/completions`, `Authorization: Bearer`, modèle, messages `system`/`user`, `reasoning_effort`,
+`temperature`, `max_completion_tokens`) et chaque cas d'erreur : succès, 401, 429 avec `Retry-After` (sans nouvelle
+tentative), 500, 503 retenté une seule fois, délai dépassé, réponse vide, sans choix, `content` nul, JSON invalide,
+serveur injoignable, clé absente (aucune requête envoyée).
 
 Tests d'intégration : le serveur doit tourner **en mode mock**, avec un utilisateur qui a le rôle et un utilisateur
 sans rôle (voir [Utilisateurs et rôles](#utilisateurs-et-rôles)) :
@@ -879,7 +1022,7 @@ backend/            service REST Jakarta (Maven, Open Liberty)
   src/main/java/ma/darija/translator/
     rest/           TranslatorResource, HealthResource, DTO
     service/        TranslationService, TranslationCache
-    llm/            LlmClient, GeminiClient, MockLlmClient, LlmClientProducer
+    llm/            LlmClient, GroqClient, GeminiClient, MockLlmClient, LlmClientProducer
     security/       SecurityConfig, TranslatorIdentityStore, UserRepository, PasswordHasher, CORS
     config/         TranslatorConfig (variables d'environnement + translator.properties)
     error/          exceptions et TranslatorExceptionMapper

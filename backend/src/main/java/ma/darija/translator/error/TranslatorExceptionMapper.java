@@ -12,7 +12,8 @@ import java.util.logging.Logger;
 
 /**
  * Traduit toutes les exceptions en réponse JSON {@link ErrorResponse} :
- * 400 entrée invalide, 429 quota Gemini, 502 erreur du LLM, 503 clé absente,
+ * 400 entrée invalide, 429 quota du LLM (avec {@code Retry-After} si connu), 502 erreur du LLM,
+ * 503 clé du LLM absente ou refusée,
  * code d'origine pour les erreurs Jakarta REST (JSON malformé, 404, 405…), 500 sinon.
  */
 @Provider
@@ -23,10 +24,20 @@ public class TranslatorExceptionMapper implements ExceptionMapper<Throwable> {
     @Override
     public Response toResponse(Throwable e) {
         ErrorResponse body = toErrorResponse(e);
-        return Response.status(body.status())
+        Response.ResponseBuilder response = Response.status(body.status())
                 .type(MediaType.APPLICATION_JSON + ";charset=UTF-8")
-                .entity(body)
-                .build();
+                .entity(body);
+        Long retryAfter = retryAfterSeconds(e);
+        if (retryAfter != null) {
+            // Délai indiqué par le fournisseur LLM, recopié pour le client (en-tête facultatif, ignoré par nos clients).
+            response.header("Retry-After", retryAfter);
+        }
+        return response.build();
+    }
+
+    /** Valeur de l'en-tête {@code Retry-After} à renvoyer (quota du LLM avec délai connu), sinon {@code null}. */
+    static Long retryAfterSeconds(Throwable e) {
+        return e instanceof LlmQuotaExceededException quota ? quota.retryAfterSeconds() : null;
     }
 
     ErrorResponse toErrorResponse(Throwable e) {

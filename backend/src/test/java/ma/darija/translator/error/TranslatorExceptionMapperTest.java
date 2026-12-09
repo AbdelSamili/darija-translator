@@ -4,6 +4,7 @@ import ma.darija.translator.rest.dto.ErrorResponse;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 class TranslatorExceptionMapperTest {
 
@@ -29,6 +30,14 @@ class TranslatorExceptionMapperTest {
     @Test
     void quotaDepasseDonne429() {
         assertMapped(new LlmQuotaExceededException("quota"), 429, "LLM_QUOTA_EXCEEDED");
+    }
+
+    @Test
+    void quotaAvecDelaiDonneEnTeteRetryAfter() {
+        assertMapped(new LlmQuotaExceededException("quota", 7L), 429, "LLM_QUOTA_EXCEEDED");
+        assertEquals(7L, TranslatorExceptionMapper.retryAfterSeconds(new LlmQuotaExceededException("quota", 7L)));
+        assertNull(TranslatorExceptionMapper.retryAfterSeconds(new LlmQuotaExceededException("quota")));
+        assertNull(TranslatorExceptionMapper.retryAfterSeconds(new LlmException("panne")));
     }
 
     @Test

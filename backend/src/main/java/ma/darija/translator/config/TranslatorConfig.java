@@ -82,13 +82,59 @@ public class TranslatorConfig {
         return (level.isEmpty() || level.equals("none") || level.equals("off")) ? null : level;
     }
 
+    /** Clé API Groq, ou {@code null} si absente. Lue uniquement depuis l'environnement (jamais d'un fichier). */
+    public String groqApiKey() {
+        String key = env.get("GROQ_API_KEY");
+        return (key == null || key.isBlank()) ? null : key.trim();
+    }
+
+    public String groqModel() {
+        return value("GROQ_MODEL", "groq.model", "openai/gpt-oss-120b");
+    }
+
+    /** URL de base de l'API compatible OpenAI de Groq (les tests la pointent vers un serveur local simulé). */
+    public String groqBaseUrl() {
+        String url = value("GROQ_BASE_URL", "groq.baseUrl", "https://api.groq.com/openai/v1");
+        return url.endsWith("/") ? url.substring(0, url.length() - 1) : url;
+    }
+
+    /** Délai max d'UN appel HTTP à Groq. */
+    public Duration groqTimeout() {
+        return Duration.ofSeconds(Long.parseLong(value("GROQ_TIMEOUT_SECONDS", "groq.timeout.seconds", "15")));
+    }
+
+    /**
+     * {@code reasoning_effort} envoyé à Groq (low / medium / high pour gpt-oss).
+     * {@code none} (ou {@code off}) : le paramètre n'est pas envoyé (modèle qui ne l'accepte pas).
+     *
+     * @return le niveau, ou {@code null} s'il ne faut rien envoyer
+     */
+    public String groqReasoningEffort() {
+        String level = value("GROQ_REASONING_EFFORT", "groq.reasoningEffort", "low").toLowerCase(java.util.Locale.ROOT);
+        return (level.isEmpty() || level.equals("none") || level.equals("off")) ? null : level;
+    }
+
+    /** {@code max_completion_tokens} : jetons de la réponse, raisonnement compris. */
+    public int groqMaxTokens() {
+        return Integer.parseInt(value("GROQ_MAX_TOKENS", "groq.maxTokens", "2048"));
+    }
+
+    public double groqTemperature() {
+        return Double.parseDouble(value("GROQ_TEMPERATURE", "groq.temperature", "0.2"));
+    }
+
+    /** Délai avant l'unique nouvelle tentative sur 503. */
+    public Duration groqRetryDelay() {
+        return Duration.ofMillis(Long.parseLong(value("GROQ_RETRY_DELAY_MS", "groq.retry.delayMs", "1000")));
+    }
+
     public int maxTextLength() {
         return Integer.parseInt(value("TRANSLATION_MAX_LENGTH", "translation.maxLength", "2000"));
     }
 
-    /** Fournisseur LLM actif : "gemini" (défaut) ou "mock". */
+    /** Fournisseur LLM actif : "groq" (défaut), "gemini" ou "mock". */
     public String llmProvider() {
-        return value("LLM_PROVIDER", "llm.provider", "gemini").toLowerCase(java.util.Locale.ROOT);
+        return value("LLM_PROVIDER", "llm.provider", "groq").toLowerCase(java.util.Locale.ROOT);
     }
 
     /** Délai simulé par le client mock. */

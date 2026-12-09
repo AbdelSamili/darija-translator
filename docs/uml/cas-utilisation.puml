@@ -10,7 +10,7 @@ actor Utilisateur as user
 actor "Utilisateur de\nl'extension Chrome" as extUser
 actor "Utilisateur de\nl'app mobile" as mobUser
 actor "Utilisateur des clients\nPHP / Python" as cliUser
-actor "API Google Gemini\n<<système externe>>" as gemini
+actor "API Groq\n(ou Google Gemini en option)\n<<système externe>>" as llmapi
 
 user <|-- extUser
 user <|-- mobUser
@@ -39,6 +39,6 @@ UC2 ..> UC6 : <<include>>
 UC3 ..> UC1 : <<extend>>
 UC4 ..> UC1 : <<extend>>
 ' UC5 (Configurer l'URL et les identifiants) : cas séparé, sans include ni extend
-UC1 --> gemini
-UC2 --> gemini
+UC1 --> llmapi
+UC2 --> llmapi
 @enduml

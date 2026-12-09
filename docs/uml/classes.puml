@@ -99,22 +99,48 @@ package llm #FFF5E6 {
   }
 
   class LlmClientProducer <<@ApplicationScoped>> {
-    ~llmClient(config, gemini : Instance<GeminiClient>, mock : Instance<MockLlmClient>) : LlmClient
-    ~{static} select(provider : String, gemini, mock) : LlmClient
+    ~llmClient(config, groq : Instance<GroqClient>, gemini : Instance<GeminiClient>, mock : Instance<MockLlmClient>) : LlmClient
+    ~onStartup(@Observes @Initialized, client : LlmClient) : void
+    ~{static} missingKeyWarning(client : LlmClient) : String
+    ~{static} select(provider : String, groq, gemini, mock) : LlmClient
   }
   note bottom of LlmClientProducer
     @Produces @ApplicationScoped
-    LLM_PROVIDER = gemini (défaut) | mock
+    LLM_PROVIDER = groq (défaut) | gemini | mock
+    avertit au démarrage si la clé manque
   end note
 
-  class GeminiClient <<@Typed(GeminiClient)>> {
+  class GroqClient <<@Typed(GroqClient)>> {
+    ~{static} MAX_RETRIES : int = 1
+    -config : TranslatorConfig
+    -http : HttpClient
+    -timeout : Duration
+    -retryDelay : Duration
+    +generate(systemInstruction, userPrompt) : String
+    ~buildRequestBody(systemInstruction, userPrompt) : String
+    ~{static} isTransient(status : int) : boolean
+    ~{static} checkStatus(status : int, body : String, retryAfter : String) : void
+    ~{static} parseRetryAfter(header : String) : Long
+    ~{static} extractText(body : String) : String
+  }
+  note right of GroqClient
+    POST https://api.groq.com/openai/v1/chat/completions
+    Authorization: Bearer GROQ_API_KEY
+    messages system + user, temperature 0.2,
+    max_completion_tokens, reasoning_effort "low"
+    → choices[0].message.content
+    401 → LlmNotConfiguredException (503)
+    429 → LlmQuotaExceededException (Retry-After)
+  end note
+
+  class GeminiClient <<@Typed(GeminiClient), option>> {
     ~{static} MAX_RETRIES : int = 1
     -config : TranslatorConfig
     -transport : Transport
     -retryDelay : Duration
     +generate(systemInstruction, userPrompt) : String
     ~{static} isTransient(status : int) : boolean
-    ~{static} buildRequestBody(systemInstruction, userPrompt) : String
+    ~{static} buildRequestBody(systemInstruction, userPrompt, thinkingLevel) : String
     ~{static} checkStatus(status : int, body : String) : void
     ~{static} extractText(body : String) : String
   }
@@ -184,10 +210,18 @@ package security #FBEAEA {
 }
 
 package config #F3EEFA {
-  note "Injectée (CDI) dans TranslationService, TranslationCache,\nLlmClientProducer, GeminiClient, MockLlmClient,\nUserRepository et CorsFilter" as NConf
+  note "Injectée (CDI) dans TranslationService, TranslationCache,\nLlmClientProducer, GroqClient, GeminiClient, MockLlmClient,\nUserRepository et CorsFilter" as NConf
   class TranslatorConfig <<@ApplicationScoped>> {
     -env : Map<String, String>
     -defaults : Properties  (translator.properties)
+    +groqApiKey() : String
+    +groqModel() : String
+    +groqBaseUrl() : String
+    +groqTimeout() : Duration
+    +groqReasoningEffort() : String
+    +groqMaxTokens() : int
+    +groqTemperature() : double
+    +groqRetryDelay() : Duration
     +geminiApiKey() : String
     +geminiModel() : String
     +geminiBaseUrl() : String
@@ -208,18 +242,22 @@ package error #FFFBE6 {
   class TranslatorExceptionMapper <<@Provider>> {
     +toResponse(e : Throwable) : Response
     ~toErrorResponse(e : Throwable) : ErrorResponse
+    ~{static} retryAfterSeconds(e : Throwable) : Long
   }
   note bottom of TranslatorExceptionMapper
     InvalidInputException → 400
-    LlmQuotaExceededException → 429
+    LlmQuotaExceededException → 429 (+ Retry-After)
     LlmException → 502
-    LlmNotConfiguredException → 503
+    LlmNotConfiguredException → 503 (clé absente ou refusée)
     autre → 500
   end note
 
   class InvalidInputException
   class LlmException
-  class LlmQuotaExceededException
+  class LlmQuotaExceededException {
+    -retryAfterSeconds : Long
+    +retryAfterSeconds() : Long
+  }
   class LlmNotConfiguredException
 }
 
@@ -227,6 +265,7 @@ package error #FFFBE6 {
 TranslatorApplication --|> Application
 TranslatorIdentityStore ..|> IdentityStore
 TranslatorExceptionMapper ..|> ExceptionMapper
+GroqClient ..|> LlmClient
 GeminiClient ..|> LlmClient
 MockLlmClient ..|> LlmClient
 InvalidInputException --|> RuntimeException
@@ -247,10 +286,13 @@ TranslationService ..> InvalidInputException : <<throws>>
 TranslationService ..> LlmException : <<throws>>
 
 LlmClientProducer ..> LlmClient : <<produces>>
+LlmClientProducer ..> GroqClient : Instance<>
 LlmClientProducer ..> GeminiClient : Instance<>
 LlmClientProducer ..> MockLlmClient : Instance<>
 GeminiClient *-- Transport
 Transport ..> RawResponse
+GroqClient ..> LlmQuotaExceededException : <<throws>>
+GroqClient ..> LlmNotConfiguredException : <<throws>>
 GeminiClient ..> LlmQuotaExceededException : <<throws>>
 GeminiClient ..> LlmNotConfiguredException : <<throws>>
 

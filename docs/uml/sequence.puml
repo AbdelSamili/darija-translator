@@ -17,9 +17,9 @@ box "Open Liberty — darija-translator.war" #F4F8FD
   participant TranslatorResource as res
   participant TranslationService as svc
   participant TranslationCache as cache
-  participant "LlmClient\n(GeminiClient)" as llm
+  participant "LlmClient\n(GroqClient)" as llm
 end box
-participant "API Gemini" as gemini
+participant "API Groq\n(api.groq.com)" as groq
 participant "speechSynthesis\n(Web Speech API)" as tts
 
 user -> page : sélectionne un texte
@@ -56,13 +56,13 @@ else utilisateur authentifié, rôle « translator »
   else absente du cache
     cache --> svc : Optional.empty()
     svc -> llm : generate(SYSTEM_INSTRUCTION, prompt <texte>…</texte>)
-    llm -> gemini : HTTPS POST models/{model}:generateContent\nx-goog-api-key
+    llm -> groq : HTTPS POST /openai/v1/chat/completions\nAuthorization: Bearer GROQ_API_KEY\n{model, messages [system, user], temperature 0.2,\n max_completion_tokens, reasoning_effort "low"}
     opt HTTP 503 (surcharge passagère)
-      llm -> llm : attente GEMINI_RETRY_DELAY_MS
-      llm -> gemini : une seule nouvelle tentative
+      llm -> llm : attente GROQ_RETRY_DELAY_MS
+      llm -> groq : une seule nouvelle tentative
     end
-    gemini --> llm : 200 candidates[0].content.parts[].text
-    note right of llm : 429 → LlmQuotaExceededException (HTTP 429)\nautre erreur → LlmException (HTTP 502)
+    groq --> llm : 200 choices[0].message.content
+    note right of llm : 401 → LlmNotConfiguredException (HTTP 503)\n429 → LlmQuotaExceededException (HTTP 429 + Retry-After)\ndélai GROQ_TIMEOUT_SECONDS, 5xx, réponse vide\n→ LlmException (HTTP 502)
     llm --> svc : traduction en darija
     svc -> cache : put(key, traduction)
     svc --> res : TranslationResult(cached = false)
