@@ -54,16 +54,7 @@ son cache, puis appelle le LLM. Le LLM est choisi au démarrage par la variable 
 - `gemini` (option) : l'API Google Gemini (`generateContent`) ;
 - `mock` : un faux LLM, sans réseau ni quota, utilisé pendant le développement.
 
-```
-TranslatorResource (POST /api/translate)    HealthResource (GET /api/health)
-        │
-TranslationService   validation (texte vide, > 2000 caractères, code langue), cache, prompt, mesure de durée
-        │                └── TranslationCache (LRU en mémoire)
-LlmClient (interface commune) ◄── LlmClientProducer choisit selon LLM_PROVIDER :
-        ├── GroqClient      java.net.http.HttpClient → API Groq chat/completions (défaut)
-        ├── GeminiClient    java.net.http.HttpClient → API Gemini generateContent (option)
-        └── MockLlmClient   réponses simulées, aucun appel réseau
-```
+![Darija Translator architecture](docs/architecture/architecture.png)
 
 `LlmClient` est l'interface commune des fournisseurs (`generate(consigne système, message utilisateur)`,
 `providerName()`, `modelName()`, `isConfigured()`). Le prompt de traduction (`TranslationService.SYSTEM_INSTRUCTION`)
